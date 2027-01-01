@@ -76,3 +76,39 @@ def test_skill_enabled_defaults_to_true():
 def test_skill_can_be_disabled():
     config = Config(skills={"music": {"enabled": False}})
     assert config.skill_enabled("music") is False
+
+
+def test_dotenv_is_actually_read(tmp_path, monkeypatch):
+    """.env.example told users to copy it to .env, but nothing read .env, so
+    following the instructions still produced 'No Home Assistant token'."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OPENASSIST_HA_TOKEN", raising=False)
+    (tmp_path / ".env").write_text(
+        "# a comment\n\nOPENASSIST_HA_TOKEN=token-from-dotenv\n"
+    )
+    (tmp_path / "config.yaml").write_text(
+        "skills:\n  smarthome:\n    token: ${ENV:OPENASSIST_HA_TOKEN}\n"
+    )
+    config = load_config(tmp_path / "config.yaml")
+    assert config.skill_options("smarthome")["token"] == "token-from-dotenv"
+
+
+def test_dotenv_does_not_override_a_real_environment_variable(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENASSIST_HA_TOKEN", "from-shell")
+    (tmp_path / ".env").write_text("OPENASSIST_HA_TOKEN=from-file\n")
+    from openassist.config import load_dotenv
+
+    load_dotenv()
+    import os
+
+    assert os.environ["OPENASSIST_HA_TOKEN"] == "from-shell"
+
+
+def test_dotenv_handles_quoted_values(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("QUOTED_EXAMPLE", raising=False)
+    (tmp_path / ".env").write_text('QUOTED_EXAMPLE="spaced value"\n')
+    from openassist.config import load_dotenv
+
+    assert load_dotenv()["QUOTED_EXAMPLE"] == "spaced value"

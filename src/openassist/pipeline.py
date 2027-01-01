@@ -11,6 +11,7 @@ Two entry points:
 from __future__ import annotations
 
 import logging
+import threading
 
 from openassist.config import Config
 from openassist.nlu.base import Intent, NoMatch
@@ -30,6 +31,10 @@ class Assistant:
     def __init__(self, config: Config | None = None,
                  registry: SkillRegistry | None = None) -> None:
         self.config = config or Config()
+        self.guard: NetworkGuard | None = None
+        # Timer threads call speak(), so the lazy engine init must be guarded
+        # or two simultaneous timers load the voice twice and play at once.
+        self._speech_lock = threading.Lock()
 
         if self.config.privacy.enforce_egress_guard:
             self.guard = NetworkGuard(
@@ -82,26 +87,31 @@ class Assistant:
     # ---- voice path ------------------------------------------------------
 
     def speak(self, text: str) -> None:
-        """Say `text` aloud, if a voice is available. Never raises."""
+        """Say `text` aloud, if a voice is available. Never raises.
+
+        Serialised: a timer firing while the assistant is answering would
+        otherwise initialise the voice twice and play two streams at once.
+        """
         if not text:
             return
         try:
-            if self._tts is None:
-                from openassist.tts.base import create_tts
+            with self._speech_lock:
+                if self._tts is None:
+                    from openassist.tts.base import create_tts
 
-                self._tts = create_tts(
-                    self.config.tts.engine,
-                    voice=self.config.tts.voice,
-                    model_dir=self.config.tts.model_dir,
-                    speed=self.config.tts.speed,
-                )
-            if self._speaker is None:
-                from openassist.audio.playback import Speaker
+                    self._tts = create_tts(
+                        self.config.tts.engine,
+                        voice=self.config.tts.voice,
+                        model_dir=self.config.tts.model_dir,
+                        speed=self.config.tts.speed,
+                    )
+                if self._speaker is None:
+                    from openassist.audio.playback import Speaker
 
-                self._speaker = Speaker(self.config.audio.output_device)
+                    self._speaker = Speaker(self.config.audio.output_device)
 
-            pcm = self._tts.synthesise(text)
-            self._speaker.play(pcm, sample_rate=self._tts.sample_rate)
+                pcm = self._tts.synthesise(text)
+                self._speaker.play(pcm, sample_rate=self._tts.sample_rate)
         except Exception as exc:  # noqa: BLE001 - speech is never load-bearing
             log.warning("Could not speak: %s", exc)
 
@@ -181,8 +191,11 @@ class Assistant:
                 emit("ready", self.config.wake.phrase)
 
     def shutdown(self) -> None:
-        """Release skill resources such as timer threads."""
+        """Release skill resources and restore the socket layer."""
         for skill in self.registry.skills.values():
             shutdown = getattr(skill, "shutdown", None)
             if callable(shutdown):
                 shutdown()
+        if self.guard is not None:
+            self.guard.uninstall()
+            self.guard = None

@@ -78,3 +78,31 @@ def test_install_is_idempotent():
     assert socket.socket.connect is patched
     g.uninstall()
     assert socket.socket.connect is original
+
+
+def test_connect_ex_is_guarded_too(guard):
+    """connect_ex opens the same TCP connection, so guarding only connect
+    leaves an equivalent route open."""
+    sock = socket.socket()
+    try:
+        with pytest.raises(EgressBlocked):
+            sock.connect_ex(("8.8.8.8", 53))
+    finally:
+        sock.close()
+
+
+def test_uninstall_fully_restores_the_socket_layer():
+    """A second Assistant in one process used to nest its patch over the
+    first, so the wrapper was never removed."""
+    original_connect = socket.socket.connect
+    original_connect_ex = socket.socket.connect_ex
+
+    first = NetworkGuard()
+    first.install()
+    second = NetworkGuard()
+    second.install()
+    second.uninstall()
+    first.uninstall()
+
+    assert socket.socket.connect is original_connect
+    assert socket.socket.connect_ex is original_connect_ex

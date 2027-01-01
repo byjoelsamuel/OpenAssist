@@ -25,6 +25,7 @@ class FasterWhisperEngine:
         model_dir: str = "models/stt",
         language: str = "en",
         compute_type: str = "int8",
+        allow_download: bool = False,
         **_: object,
     ) -> None:
         try:
@@ -38,18 +39,28 @@ class FasterWhisperEngine:
         download_root = Path(model_dir)
         download_root.mkdir(parents=True, exist_ok=True)
 
+        # Load from disk only. Reaching for huggingface.co here would be
+        # blocked by the egress guard that `listen` installs first, so a
+        # machine with the model already downloaded would fail to start.
+        # Downloading is `openassist models download`, which runs on purpose
+        # and outside the guard.
         try:
             self._model = WhisperModel(
                 model,
                 device="cpu",
                 compute_type=compute_type,
                 download_root=str(download_root),
-                local_files_only=False,
+                local_files_only=not allow_download,
             )
         except Exception as exc:  # pragma: no cover - model download or load failure
+            if allow_download:
+                raise SttError(
+                    f"Could not download Whisper model '{model}': {exc}"
+                ) from exc
             raise SttError(
-                f"Could not load Whisper model '{model}'. "
-                f"Run 'openassist models download' while online. Cause: {exc}"
+                f"Whisper model '{model}' is not in {download_root}. "
+                "Run 'openassist models download' once while online. "
+                f"Cause: {exc}"
             ) from exc
 
     def transcribe(self, audio: bytes, sample_rate: int = 16000) -> str:

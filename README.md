@@ -8,7 +8,7 @@ Ask it the time, set a timer, switch off the kitchen light, play an album. Every
 
 Alpha. The intent engine, skill system, timers, clock, Home Assistant control and MPD music control are implemented and tested. The voice stack (wake word, speech-to-text, text-to-speech) has working adapters but needs model files downloaded before first use. Text mode needs nothing at all.
 
-Treat it as a foundation to build on rather than a finished product.
+Treat it as a starting point; `PLAN.md` lists what is still missing.
 
 ## Install
 
@@ -124,13 +124,13 @@ This is a deliberate trade-off. It will not answer open-ended questions the way 
 
 **Egress guard.** `openassist/privacy.py` patches `socket.socket.connect` and raises on any address that is not loopback, private, or explicitly allowed. `tests/test_privacy.py` asserts it, and it blocks real requests.
 
-Be precise about what that guard is and is not:
+What the guard covers:
 
 - It covers TCP connections made through Python's `socket`, which is how every network call in this project is made.
 - It does **not** cover DNS lookups, UDP, or a subprocess you add yourself. It is a backstop against a buggy or careless skill, not a sandbox against hostile code. If you install a third-party skill that wants to exfiltrate data, read it first.
 - It is installed when the assistant starts. `openassist models download` runs deliberately outside it, because downloading models is the one task that needs the internet.
 
-If you want a hard guarantee rather than a strong default, run it on a machine with no route out. The design assumes you might, which is the point.
+For a hard guarantee, run it on a machine with no route out. Nothing in the design depends on having one.
 
 ## Open source disclosure
 

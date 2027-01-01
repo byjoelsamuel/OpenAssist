@@ -6,11 +6,11 @@ A voice assistant that does the everyday jobs people actually use Google Assista
 
 ## Why these choices
 
-**Deterministic intent matching over a language model.** A small LLM that runs offline on a Pi is slow and unpredictable; a large one needs a datacentre. Pattern matching resolves a request in microseconds, gives identical output for identical input, and can be unit tested. Crucially it is *legible*: a user can read the list of phrases and know what their assistant understands. A neural classifier cannot offer that. The cost is no open-ended question answering, which is an acceptable trade for a device that controls your lights.
+**Deterministic intent matching over a language model.** A small LLM that runs offline on a Pi is slow and unpredictable; a large one needs a datacentre. Pattern matching resolves a request in microseconds, gives identical output for identical input, and can be unit tested. It is also *legible*: a user can read the list of phrases and know what their assistant understands. A neural classifier cannot offer that. The cost is no open-ended question answering, which is an acceptable trade for a device that controls your lights.
 
-**Local service integration over cloud APIs.** Home Assistant and MPD both run on the user's network and expose local protocols. Building on those gets real smart home and music control without a single cloud account. Anything requiring a vendor OAuth flow is out of scope by design, not by omission.
+**Local service integration over cloud APIs.** Home Assistant and MPD both run on the user's network and expose local protocols. Building on those gets real smart home and music control without a single cloud account. Anything requiring a vendor OAuth flow is deliberately out of scope.
 
-**Standard library for network clients.** The Home Assistant and MPD clients use `urllib` and `socket` rather than `requests` or `python-mpd2`. Fewer dependencies means less third-party code handling an access token, and a smaller audit surface for a project whose main claim is privacy.
+**Standard library for network clients.** The Home Assistant and MPD clients use `urllib` and `socket` rather than `requests` or `python-mpd2`. Fewer dependencies mean less third-party code handling an access token, and a smaller audit surface for a project whose main claim is privacy.
 
 **Enforce privacy in code, not documentation.** A README promising "no cloud" is unverifiable. A `socket.connect` guard that raises on any non-local address, with a test asserting it, is a property of the build.
 
@@ -86,7 +86,7 @@ Every arrow is a plain function call on plain data. No stage knows about the sta
 - [ ] Multi-room: several satellites, one assistant
 - [ ] Optional local LLM for open-ended questions, strictly outside the control path
 
-### v0.4 — Accessibility and reach
+### v0.4 — Accessibility and languages
 - [ ] Languages beyond English (Whisper and Piper both support many)
 - [ ] Screen reader friendly CLI output
 - [ ] Prebuilt Raspberry Pi image so setup needs no terminal

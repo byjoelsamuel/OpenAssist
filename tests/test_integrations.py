@@ -232,17 +232,34 @@ class FakeMpd:
                 return
             with conn:
                 conn.sendall(b"OK MPD 0.23.5\n")
-                data = b""
-                while not data.endswith(b"\n"):
-                    chunk = conn.recv(4096)
-                    if not chunk:
-                        return
-                    data += chunk
-                command = data.decode().strip()
-                self.commands.append(command)
-                conn.sendall(self._reply(command))
+                # Real MPD keeps a connection open for further commands, and a
+                # password line precedes the first one, so the fake serves more
+                # than one command per connection. When the client disconnects
+                # it goes back to accepting rather than shutting down.
+                while True:
+                    data = b""
+                    while not data.endswith(b"\n"):
+                        try:
+                            chunk = conn.recv(4096)
+                        except OSError:
+                            chunk = b""
+                        if not chunk:
+                            break
+                        data += chunk
+                    if not data.endswith(b"\n"):
+                        break
+                    command = data.decode().strip()
+                    self.commands.append(command)
+                    try:
+                        conn.sendall(self._reply(command))
+                    except OSError:
+                        break
 
     def _reply(self, command: str) -> bytes:
+        if command in ("command_list_begin", "command_list_ok_begin"):
+            return b""  # MPD replies only once, at the end of the list.
+        if command == "command_list_end":
+            return b"OK\n"
         if command == "currentsong":
             return (
                 b"file: music/blue.flac\n"
@@ -307,3 +324,119 @@ def test_hostname_gets_a_message_that_names_the_actual_problem():
         HomeAssistantClient(host="homeassistant.local", token=TOKEN)
     with pytest.raises(MpdError, match="is a hostname"):
         MpdClient(host="mpd.local")
+
+
+# --- Regressions -------------------------------------------------------------
+
+
+def test_on_off_never_drives_a_lock(fake_ha):
+    """'Turn on the front door lock' reads as engaging the lock, but 'on'
+    mapped to `unlock`, so the phrase opened the door. Locks are now refused
+    for on/off entirely and need an explicit verb."""
+    port, handler = fake_ha
+    _STATES.append(
+        {
+            "entity_id": "lock.front_door",
+            "state": "locked",
+            "attributes": {"friendly_name": "Front Door"},
+        }
+    )
+    try:
+        skill = SmartHomeSkill({"host": "127.0.0.1", "port": port, "token": TOKEN})
+        response = skill.handle(
+            Intent(name="smarthome.set_state", slots={"device": "front door", "state": "on"}),
+            SkillContext(),
+        )
+        assert response.success is False
+        assert handler.service_calls == []  # Nothing was called at all.
+        assert "lock" in response.speech.lower()
+    finally:
+        _STATES.pop()
+
+
+def test_unlock_requires_confirmation(fake_ha):
+    """A single misheard word must not open a door."""
+    port, handler = fake_ha
+    _STATES.append(
+        {
+            "entity_id": "lock.front_door",
+            "state": "locked",
+            "attributes": {"friendly_name": "Front Door"},
+        }
+    )
+    try:
+        skill = SmartHomeSkill({"host": "127.0.0.1", "port": port, "token": TOKEN})
+        intent = Intent(name="smarthome.unlock", slots={"device": "front door"})
+
+        first = skill.handle(intent, SkillContext())
+        assert first.success is False
+        assert handler.service_calls == []
+
+        second = skill.handle(intent, SkillContext())
+        assert second.success is True
+        assert handler.service_calls == [
+            ("/api/services/lock/unlock", {"entity_id": "lock.front_door"})
+        ]
+    finally:
+        _STATES.pop()
+
+
+def test_lock_does_not_require_confirmation(fake_ha):
+    """Locking only increases security, so it happens immediately."""
+    port, handler = fake_ha
+    _STATES.append(
+        {
+            "entity_id": "lock.back_door",
+            "state": "unlocked",
+            "attributes": {"friendly_name": "Back Door"},
+        }
+    )
+    try:
+        skill = SmartHomeSkill({"host": "127.0.0.1", "port": port, "token": TOKEN})
+        response = skill.handle(
+            Intent(name="smarthome.lock", slots={"device": "back door"}), SkillContext()
+        )
+        assert response.success is True
+        assert handler.service_calls == [
+            ("/api/services/lock/lock", {"entity_id": "lock.back_door"})
+        ]
+    finally:
+        _STATES.pop()
+
+
+def test_state_queries_do_not_serve_a_stale_snapshot(fake_ha):
+    """The cache was invalidated only by this skill's own writes, so a state
+    changed from anywhere else was reported wrong indefinitely."""
+    port, _ = fake_ha
+    skill = SmartHomeSkill({"host": "127.0.0.1", "port": port, "token": TOKEN, "cache_seconds": 0})
+
+    first = skill.handle(
+        Intent(name="smarthome.query_state", slots={"device": "kitchen light"}), SkillContext()
+    )
+    assert "on" in first.speech
+
+    _STATES[0]["state"] = "off"
+    try:
+        second = skill.handle(
+            Intent(name="smarthome.query_state", slots={"device": "kitchen light"}),
+            SkillContext(),
+        )
+        assert "off" in second.speech
+    finally:
+        _STATES[0]["state"] = "on"
+
+
+def test_mpd_sends_the_password_before_any_command(fake_mpd):
+    """The password was documented but never sent, so a protected MPD refused
+    every command with nothing explaining why."""
+    client = MpdClient(host="127.0.0.1", port=fake_mpd.port, password="hunter2")
+    assert client.status()["state"] == "play"
+    assert 'password hunter2' in fake_mpd.commands
+    # The password must precede the command it authorises, not follow it.
+    assert fake_mpd.commands.index("password hunter2") < fake_mpd.commands.index("status")
+
+
+def test_mpd_without_a_password_sends_no_password_command(fake_mpd):
+    client = MpdClient(host="127.0.0.1", port=fake_mpd.port)
+    client.status()
+    assert not any(c.startswith("password") for c in fake_mpd.commands)

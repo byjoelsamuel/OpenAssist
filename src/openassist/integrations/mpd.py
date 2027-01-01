@@ -40,7 +40,8 @@ class Track:
 class MpdClient:
     """Minimal MPD protocol client, local connections only."""
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 6600, timeout: float = 5.0) -> None:
+    def __init__(self, host: str = "127.0.0.1", port: int = 6600, timeout: float = 5.0,
+                 password: str = "") -> None:
         if not is_local_address(host):
             if any(c.isalpha() for c in host):
                 raise MpdError(
@@ -54,10 +55,29 @@ class MpdClient:
         self.host = host
         self.port = port
         self.timeout = timeout
+        # MPD requires `password` as the first command on each connection when
+        # mpd.conf sets one. Without it every other command is refused.
+        self._password = password
 
     def _command(self, *parts: str) -> list[str]:
         """Send one command and return its response lines."""
-        command = " ".join(self._quote(p) for p in parts)
+        return self._send([" ".join(self._quote(p) for p in parts)])
+
+    def _command_list(self, commands: list[list[str]]) -> list[str]:
+        """Send many commands over one connection, as an MPD command list.
+
+        Rebuilding a queue track by track would otherwise open one TCP
+        connection per file, which for a broad search is hundreds.
+        """
+        if not commands:
+            return []
+        lines = ["command_list_begin"]
+        lines += [" ".join(self._quote(p) for p in parts) for parts in commands]
+        lines.append("command_list_end")
+        return self._send(lines)
+
+    def _send(self, commands: list[str]) -> list[str]:
+        """Run `commands` over a single connection and return response lines."""
         try:
             with socket.create_connection((self.host, self.port), timeout=self.timeout) as sock:
                 sock.settimeout(self.timeout)
@@ -65,7 +85,15 @@ class MpdClient:
                 if not banner.startswith("OK MPD"):
                     raise MpdError(f"Unexpected greeting from MPD: {banner!r}")
 
-                sock.sendall((command + "\n").encode("utf-8"))
+                if self._password:
+                    sock.sendall(
+                        ("password " + self._quote(self._password) + "\n").encode("utf-8")
+                    )
+                    reply = self._read_line(sock)
+                    if reply.startswith("ACK"):
+                        raise MpdError("MPD rejected the password.")
+
+                sock.sendall(("\n".join(commands) + "\n").encode("utf-8"))
 
                 lines: list[str] = []
                 while True:
@@ -73,7 +101,7 @@ class MpdClient:
                     if line == "OK":
                         return lines
                     if line.startswith("ACK"):
-                        raise MpdError(f"MPD rejected '{parts[0]}': {line}")
+                        raise MpdError(f"MPD rejected '{commands[0]}': {line}")
                     if not line:
                         raise MpdError("MPD closed the connection unexpectedly.")
                     lines.append(line)
@@ -154,8 +182,10 @@ class MpdClient:
         if not files:
             return None
 
-        self._command("clear")
-        for path in files[:200]:  # Cap so one broad search cannot flood the queue.
-            self._command("add", path)
-        self._command("play")
+        # One connection for the whole rebuild, not one per track.
+        queue: list[list[str]] = [["clear"]]
+        # Cap so one broad search cannot flood the queue.
+        queue += [["add", path] for path in files[:200]]
+        queue.append(["play"])
+        self._command_list(queue)
         return self.current_track()

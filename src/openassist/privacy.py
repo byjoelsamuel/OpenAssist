@@ -50,7 +50,7 @@ class NetworkGuard:
     def __init__(self, allow_hosts: Iterable[str] = (), allow_private: bool = True) -> None:
         self.allow_hosts = {h.strip() for h in allow_hosts if h.strip()}
         self.allow_private = allow_private
-        self._original_connect = None
+        self._originals: dict[str, object] = {}
 
     def permits(self, host: str) -> bool:
         if host in self.allow_hosts:
@@ -58,31 +58,45 @@ class NetworkGuard:
         return bool(self.allow_private and is_local_address(host))
 
     def install(self) -> None:
-        """Patch `socket.socket.connect`. Idempotent."""
-        if self._original_connect is not None:
+        """Patch the socket methods that open a TCP connection. Idempotent.
+
+        Both `connect` and `connect_ex` are patched: they perform the same
+        connection, and guarding only the first leaves an equivalent route
+        wide open.
+        """
+        if self._originals:
             return
 
-        original = socket.socket.connect
-        self._original_connect = original
         guard = self
 
-        def guarded_connect(sock, address):  # type: ignore[no-untyped-def]
-            # AF_UNIX and friends pass a path string, not a (host, port) tuple.
-            if isinstance(address, tuple) and address:
-                host = str(address[0])
-                if not guard.permits(host):
-                    raise EgressBlocked(
-                        f"OpenAssist blocked a connection to {host}. "
-                        "This build talks only to your own device and LAN. "
-                        "If this is a service on your network, add its IP to "
-                        "privacy.allow_hosts in config.yaml."
-                    )
-            return original(sock, address)
+        def make_guarded(original, name):  # type: ignore[no-untyped-def]
+            def guarded(sock, address):  # type: ignore[no-untyped-def]
+                # AF_UNIX and friends pass a path string, not a (host, port).
+                if isinstance(address, tuple) and address:
+                    host = str(address[0])
+                    if not guard.permits(host):
+                        raise EgressBlocked(
+                            f"OpenAssist blocked a connection to {host}. "
+                            "This build talks only to your own device and LAN. "
+                            "If this is a service on your network, add its IP to "
+                            "privacy.allow_hosts in config.yaml."
+                        )
+                return original(sock, address)
 
-        socket.socket.connect = guarded_connect  # type: ignore[method-assign]
+            guarded.__name__ = name
+            return guarded
+
+        for name in ("connect", "connect_ex"):
+            original = getattr(socket.socket, name)
+            self._originals[name] = original
+            setattr(socket.socket, name, make_guarded(original, name))
 
     def uninstall(self) -> None:
-        """Restore the original connect. Used by tests."""
-        if self._original_connect is not None:
-            socket.socket.connect = self._original_connect  # type: ignore[method-assign]
-            self._original_connect = None
+        """Restore the original methods. Used by tests and on shutdown."""
+        for name, original in self._originals.items():
+            setattr(socket.socket, name, original)
+        self._originals.clear()
+
+    @property
+    def installed(self) -> bool:
+        return bool(self._originals)

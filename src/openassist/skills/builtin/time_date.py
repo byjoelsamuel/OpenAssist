@@ -34,14 +34,19 @@ class TimeDateSkill(BaseSkill):
     @intent_handler("time.now")
     def _now(self, intent: Intent, context: SkillContext) -> Response:
         now = datetime.now()
-        # Spoken form avoids "oh" ambiguity: "nine oh five" reads badly.
-        spoken = now.strftime("%-I:%M %p").lower().replace("am", "A M").replace("pm", "P M")
-        return Response(speech=f"It's {spoken}.", display=now.strftime("%H:%M"))
+        # Built from integers rather than strftime's %-I, which is a glibc
+        # extension that raises ValueError on Windows.
+        hour = now.hour % 12 or 12
+        meridiem = "A M" if now.hour < 12 else "P M"
+        return Response(
+            speech=f"It's {hour}:{now.minute:02d} {meridiem}.",
+            display=f"{now.hour:02d}:{now.minute:02d}",
+        )
 
     @intent_handler("time.date")
     def _date(self, intent: Intent, context: SkillContext) -> Response:
         now = datetime.now()
         return Response(
-            speech=f"It's {now.strftime('%A, %B %-d')}.",
-            display=now.strftime("%A, %d %B %Y"),
+            speech=f"It's {now.strftime('%A, %B')} {now.day}.",
+            display=f"{now.strftime('%A')}, {now.day:02d} {now.strftime('%B %Y')}",
         )
