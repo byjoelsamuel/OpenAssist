@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenAssist</string>
+    <string name="listening">Listening</string>
+    <string name="thinking">One moment</string>
+    <string name="tap_to_speak">Tap to speak</string>
+
+    <string name="setup_title">OpenAssist</string>
+    <string name="setup_blurb">An assistant that runs on your phone. No account, no cloud, no data leaving the device.</string>
+
+    <string name="step_assistant">Make OpenAssist your assistant</string>
+    <string name="step_assistant_detail">So holding the side button opens OpenAssist instead of Gemini.</string>
+    <string name="step_mic">Allow the microphone</string>
+    <string name="step_mic_detail">Audio is recognised on the device and is not recorded or uploaded.</string>
+    <string name="step_offline">Check on-device recognition</string>
+    <string name="step_offline_detail">Without it, speech would be sent to a server, which OpenAssist will not do.</string>
+
+    <string name="action_grant">Set up</string>
+    <string name="action_done">Done</string>
+    <string name="try_it">Try it</string>
+    <string name="capabilities_heading">What it can do</string>
+</resources>

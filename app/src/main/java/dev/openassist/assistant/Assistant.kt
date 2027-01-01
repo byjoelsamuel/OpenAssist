@@ -1,0 +1,46 @@
+package dev.openassist.assistant
+
+import dev.openassist.nlu.IntentMatch
+import dev.openassist.skills.Response
+import dev.openassist.skills.SkillRegistry
+import dev.openassist.skills.builtin.EasterEggSkill
+import dev.openassist.skills.builtin.HelpSkill
+import dev.openassist.skills.builtin.TimeSkill
+import dev.openassist.skills.builtin.TimerSkill
+
+/**
+ * The assistant's brain, with no Android in it.
+ *
+ * Holds the registry and turns a transcript into a [Response]. Kept separate
+ * from the session so the whole decision path can be tested on the JVM; only
+ * the microphone, the speaker and the window need a device.
+ */
+class Assistant(
+    private val registry: SkillRegistry = SkillRegistry(),
+) {
+
+    val timers = TimerSkill()
+
+    init {
+        registry.register(TimeSkill())
+        registry.register(timers)
+        registry.register(EasterEggSkill())
+        registry.register(HelpSkill { registry })
+    }
+
+    /** What this assistant can do, for the setup screen. */
+    fun capabilities(): List<String> =
+        registry.registered.filter { it.summary.isNotEmpty() }.map { it.summary }
+
+    /** Candidate readings of an utterance, best first. */
+    fun explain(text: String): List<IntentMatch> = registry.explain(text)
+
+    fun handle(text: String): Response =
+        registry.dispatch(text) ?: Response.failed(
+            speech = "I did not understand that.",
+            display = "I did not understand \u201C$text\u201D. " +
+                "Say \u201Cwhat can you do\u201D to hear the list.",
+        )
+
+    fun shutdown() = registry.stopAll()
+}

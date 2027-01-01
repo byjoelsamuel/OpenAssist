@@ -6,71 +6,41 @@ on:
   pull_request:
 
 jobs:
-  test:
-    name: Core (Python ${{ matrix.python-version }})
+  build:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-java@v4
         with:
-          python-version: ${{ matrix.python-version }}
+          distribution: temurin
+          java-version: "17"
 
-      - name: Install
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+      - uses: gradle/actions/setup-gradle@v3
 
-      - name: Lint
-        run: ruff check .
+      - name: Unit tests
+        # Covers the intent engine, the skills and the orb's rendering. Runners
+        # have network access, so the Robolectric runtime resolves and the orb
+        # tests actually run here even though they are skipped on machines
+        # that cannot fetch it.
+        run: ./gradlew :app:testDebugUnitTest
 
-      - name: Test
-        # No models, no audio hardware, no network. If the suite ever needs
-        # any of those, something has leaked out of the adapter layer.
-        run: pytest -q
+      - name: Build
+        # assembleDebug is finalized by checkNoInternetPermission, so this step
+        # also enforces that nothing has introduced network access.
+        run: ./gradlew :app:assembleDebug
 
-  voice:
-    name: Voice stack
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          python-version: "3.12"
+          name: openassist-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Install espeak-ng
-        # Used to generate test speech. Runners have no microphone, so the
-        # wake word and speech-to-text paths are driven by synthesised audio.
-        run: sudo apt-get update && sudo apt-get install -y espeak-ng
-
-      - name: Install
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-          pip install openwakeword faster-whisper
-
-      - name: Cache speech models
-        uses: actions/cache@v4
+      - name: Upload orb previews
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          path: models
-          key: stt-tiny-en-v1
-
-      - name: Download speech-to-text model
-        run: |
-          python -c "
-          from faster_whisper import WhisperModel
-          WhisperModel('tiny.en', device='cpu', compute_type='int8', download_root='models/stt')
-          "
-        env:
-          HF_HUB_DISABLE_XET: "1"
-
-      - name: Test the voice stack
-        # These caught three openWakeWord API mismatches and an input-type bug
-        # in the Whisper adapter that the model-free suite could not see.
-        run: pytest -q tests/test_wake.py tests/test_stt.py -rs
+          name: orb-previews
+          path: app/build/orb-preview/
+          if-no-files-found: ignore

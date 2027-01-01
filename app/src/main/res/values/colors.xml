@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The orb. Pastels chosen to stay legible against both a light and a
+         dark app behind them, since the assistant appears over anything. -->
+    <color name="orb_pink">#FFB3C7</color>
+    <color name="orb_lilac">#C5B3E6</color>
+    <color name="orb_blue">#A8D5E5</color>
+    <color name="orb_mint">#B5E5CF</color>
+    <color name="orb_peach">#FFD3B6</color>
+
+    <color name="scrim">#66000000</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="on_surface">#1A1A1A</color>
+    <color name="on_surface_muted">#6B6B6B</color>
+</resources>

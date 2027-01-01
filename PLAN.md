@@ -2,110 +2,114 @@
 
 ## Goal
 
-A voice assistant that does the everyday jobs people actually use Google Assistant and Siri for, runs entirely on the user's own hardware, and is free for anyone to use, study, modify and ship.
+An Android assistant that answers the side-button hold and runs entirely on the
+phone. It should be genuinely useful for the handful of things people actually
+ask an assistant, and honest about everything else.
 
 ## Why these choices
 
-**Deterministic intent matching over a language model.** A small LLM that runs offline on a Pi is slow and unpredictable; a large one needs a datacentre. Pattern matching resolves a request in microseconds, gives identical output for identical input, and can be unit tested. It is also *legible*: a user can read the list of phrases and know what their assistant understands. A neural classifier cannot offer that. The cost is no open-ended question answering, which is an acceptable trade for a device that controls your lights.
+**Native Kotlin, not a cross-platform framework.** The assistant role is a
+platform API. A framework would need a native bridge for the one thing the app
+exists to do, and iOS cannot take the side button at all, so there is nothing to
+share.
 
-**Local service integration over cloud APIs.** Home Assistant and MPD both run on the user's network and expose local protocols. Building on those gets real smart home and music control without a single cloud account. Anything requiring a vendor OAuth flow is deliberately out of scope.
+**No internet permission.** The privacy claim is worth more when the operating
+system enforces it. The build fails if a dependency adds the permission through
+manifest merging, which is how such a claim normally erodes.
 
-**Standard library for network clients.** The Home Assistant and MPD clients use `urllib` and `socket` rather than `requests` or `python-mpd2`. Fewer dependencies mean less third-party code handling an access token, and a smaller audit surface for a project whose main claim is privacy.
+**The on-device recogniser, and no fallback.** Android's default recogniser may
+send audio to a server; the platform documentation says so. `EXTRA_PREFER_OFFLINE`
+is a request, not a guarantee. `createOnDeviceSpeechRecognizer` is local by
+definition, and the app refuses to listen rather than use anything else. This
+costs compatibility on phones without an on-device language pack, and the setup
+screen says so plainly instead of failing quietly.
 
-**Enforce privacy in code, not documentation.** A README promising "no cloud" is unverifiable. A `socket.connect` guard that raises on any non-local address, with a test asserting it, is a property of the build.
+**Deterministic intent matching.** Patterns with typed slots, compiled to
+regexes. A small classifier would handle more phrasings, but when an assistant
+misunderstands, the useful question is "why", and a weights file cannot answer
+it. `Assistant.explain()` can.
+
+**Canvas for the orb, not Compose.** The orb lives in a window owned by a
+service. Compose there needs lifecycle and saved-state owners attached to the
+decor view by hand, which is a failure mode for a few gradients.
+
+**The session service in its own process.** The platform documentation is
+explicit that UI belongs in the session service and that it should run apart
+from the interaction service, which stays bound for as long as the app is the
+assistant.
 
 ## Architecture
 
 ```
-microphone
-    │
-    ▼
-audio.capture ──► wake.detect ──► audio.vad ──► stt.transcribe
-                  ("hey jarvis")     (endpoint)      │
-                                                     ▼
-                                              nlu.RuleMatcher
-                                                     │  Intent(name, slots)
-                                                     ▼
-                                              SkillRegistry
-                                                     │
-                                    ┌────────────────┼────────────────┐
-                                    ▼                ▼                ▼
-                              smarthome           music            timers
-                              (Home Assistant)    (MPD)            (threads)
-                                    └────────────────┼────────────────┘
-                                                     │  Response(speech)
-                                                     ▼
-                                              tts.synthesise ──► speaker
+ side button held
+        │
+        ▼
+ OpenAssistVoiceService        always bound while OpenAssist is the
+ (VoiceInteractionService)     assistant; holds no microphone
+        │
+        │ system starts a session
+        ▼
+ OpenAssistSessionService      separate process (:session)
+        │
+        ▼
+ OpenAssistSession             onCreateContentView returns the window
+ (VoiceInteractionSession)     the system shows over everything
+        │
+        ├─ Listener ─────► on-device SpeechRecognizer ─► transcript
+        ├─ Assistant ────► RuleMatcher ─► Intent + slots
+        │                      └─► SkillRegistry ─► Skill ─► Response
+        ├─ Speaker ──────► TextToSpeech
+        └─ OrbView ──────► the pastel orb, driven by mic level
 ```
-
-Every arrow is a plain function call on plain data. No stage knows about the stage before it, so each is independently testable and replaceable.
 
 ## Layout
 
-| Path | Holds |
+| Path | What |
 |---|---|
-| `src/openassist/privacy.py` | Egress guard |
-| `src/openassist/config.py` | YAML config, env-var secret expansion |
-| `src/openassist/nlu/` | Pattern compiler, slot parsers, matcher |
-| `src/openassist/skills/` | Skill contract, registry, entry-point loader |
-| `src/openassist/skills/builtin/` | Shipped skills |
-| `src/openassist/integrations/` | Home Assistant and MPD clients |
-| `src/openassist/stt/`, `tts/`, `wake/` | Engine adapters behind one interface each |
-| `src/openassist/audio/` | Capture, voice activity detection, playback |
-| `src/openassist/pipeline.py` | Wires the stages together |
-| `src/openassist/cli.py` | `ask`, `repl`, `listen`, `explain`, `doctor`, `models` |
+| `nlu/` | Pattern compiling, slot parsing. No Android. |
+| `skills/` | Skill contract, registry, built-ins. No Android. |
+| `assistant/` | The voice services and the session. |
+| `speech/` | Recogniser and synthesiser adapters. |
+| `ui/` | The orb. |
+| `SetupActivity` | Role, permission and offline-recognition status. |
+
+`nlu/` and `skills/` carry no Android imports on purpose: that is what makes the
+decision path testable without a device, which is the only part that can be
+tested on a build machine.
 
 ## Milestones
 
-### v0.1 — Foundation *(this release)*
-- [x] Egress guard with test coverage
-- [x] Config loader with env-var secret expansion
-- [x] Pattern compiler with typed slots (number, duration, on/off, percent, text)
-- [x] Skill contract, registry, entry-point discovery
-- [x] Clock and timer skills
-- [x] Home Assistant client and smart home skill
-- [x] MPD client and music skill
-- [x] Engine adapters for openWakeWord, faster-whisper, Vosk, Piper
-- [x] CLI with text mode that needs no models
-- [x] `openassist doctor` to diagnose a broken install
+**0.1 — the button works.** Assistant role, orb, on-device recognition, time and
+timers. Timers live only as long as the session.
 
-### v0.2 — Voice in earnest
-- [ ] Accept a hostname for local services by resolving it and verifying every
-      resolved address is private, so `homeassistant.local` works without
-      weakening the address check
-- [ ] Barge-in: stop speaking when the user starts talking
-- [ ] Follow-up turns without repeating the wake word
-- [ ] Per-skill confirmation for irreversible actions (locks, garage doors)
-- [ ] Custom wake word training from ~20 recorded samples
-- [ ] Earcons so the user can hear state without watching a screen
+**0.2 — timers that survive.** AlarmManager, a notification when one fires, and
+timers that outlive the session. `TimerReceiver` is a stub until then.
 
-### v0.3 — Reach
-- [ ] Local calendar via CalDAV on the user's own server
-- [ ] Reminders with persistence across restarts
-- [ ] Shopping and task lists in local SQLite
-- [ ] Multi-room: several satellites, one assistant
-- [ ] Optional local LLM for open-ended questions, strictly outside the control path
+**0.3 — smart home.** A local hub over the LAN. This is the first feature that
+needs a network connection of any kind, so it needs a deliberate decision about
+the internet permission: most likely a separate build flavour, so the base app
+keeps its guarantee.
 
-### v0.4 — Accessibility and languages
-- [ ] Languages beyond English (Whisper and Piper both support many)
-- [ ] Screen reader friendly CLI output
-- [ ] Prebuilt Raspberry Pi image so setup needs no terminal
-- [ ] Web UI on localhost for users who do not use a terminal
+**0.4 — music.** Control whatever is already playing on the device through the
+media session APIs, which needs no network.
 
 ## Explicitly out of scope
 
-- Any cloud API, including "free tier" ones
-- Any telemetry, including anonymised or opt-in
-- Streaming services needing a vendor account
-- Voice fingerprinting or speaker identification
-- Wake word audio sent anywhere for "quality improvement"
+- Cloud fallback of any kind.
+- Accounts, telemetry, crash reporting.
+- A wake word. Holding the button is the premise; always-on listening is the
+  thing people are trying to get away from.
+- iOS. Apple does not let an app replace Siri or take the side button, so the
+  central feature cannot exist there.
 
 ## Testing
 
-Everything deterministic is unit tested: slot parsing, pattern matching and specificity ranking, config loading and env expansion, skill routing, timer arithmetic, and the egress guard. Network clients are tested against fakes. Audio and model engines are smoke-tested only, since they need hardware and model files.
+Everything in `nlu/` and `skills/` is tested on the JVM and runs in CI.
+`OrbView` is rendered through Robolectric and its pixels inspected, because a
+view whose entire job is to be looked at is not tested by checking its state
+machine.
 
-```bash
-pytest                  # unit tests, no hardware or models needed
-ruff check .
-openassist doctor       # checks a real install
-```
+What no test here can cover: a real button-hold, a real microphone, the system
+recogniser, and whether the session window appears above a full-screen app on
+every manufacturer's build. That gap is recorded in the README rather than
+papered over, and closing it needs someone with a phone.
