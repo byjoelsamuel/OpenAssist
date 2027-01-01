@@ -42,6 +42,11 @@ class MpdClient:
 
     def __init__(self, host: str = "127.0.0.1", port: int = 6600, timeout: float = 5.0) -> None:
         if not is_local_address(host):
+            if any(c.isalpha() for c in host):
+                raise MpdError(
+                    f"'{host}' is a hostname, and OpenAssist needs a literal IP address. "
+                    "Use 127.0.0.1 for MPD on this machine, or its LAN address."
+                )
             raise MpdError(
                 f"Refusing to use '{host}': OpenAssist plays music from a local "
                 "MPD instance only. Use 127.0.0.1 or a LAN address."

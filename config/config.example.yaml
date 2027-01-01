@@ -50,7 +50,9 @@ skills:
 
   smarthome:
     enabled: true
-    # Your own Home Assistant, on your own network. A public address is refused.
+    # Your own Home Assistant, on your own network.
+    # Must be a literal IP address: "homeassistant.local" is rejected, because
+    # resolving a name would be a lookup off this device. Use what your router shows.
     host: ""                # e.g. 192.168.1.40
     port: 8123
     token: ${ENV:OPENASSIST_HA_TOKEN}

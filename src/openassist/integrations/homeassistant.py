@@ -55,9 +55,21 @@ class HomeAssistantClient:
                 "No Home Assistant token. Set OPENASSIST_HA_TOKEN in your environment."
             )
         if not is_local_address(host):
+            # Distinguish the two reasons, because "homeassistant.local" is the
+            # default name Home Assistant advertises and is the likeliest value
+            # a user will try first.
+            looks_like_a_name = any(c.isalpha() for c in host)
+            if looks_like_a_name:
+                raise HomeAssistantError(
+                    f"'{host}' is a hostname, and OpenAssist needs a literal IP address. "
+                    "Resolving a name would itself be a lookup off this device. "
+                    "Use the address your router lists for Home Assistant, "
+                    "such as 192.168.1.40."
+                )
             raise HomeAssistantError(
-                f"Refusing to use '{host}': OpenAssist connects only to a Home Assistant "
-                "on your own network. Use its LAN IP address, such as 192.168.1.40."
+                f"Refusing to use '{host}': it is not an address on your own network. "
+                "OpenAssist connects only to a Home Assistant you run yourself. "
+                "Use its LAN IP address, such as 192.168.1.40."
             )
 
         self.base_url = f"http://{host}:{port}/api"

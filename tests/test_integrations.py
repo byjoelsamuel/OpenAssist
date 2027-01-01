@@ -112,10 +112,10 @@ def test_client_rejects_a_bad_token(fake_ha):
 
 def test_client_refuses_a_public_host():
     """The privacy claim depends on this refusal, so it is asserted directly."""
-    with pytest.raises(HomeAssistantError, match="own network"):
-        HomeAssistantClient(host="api.example.com", token=TOKEN)
-    with pytest.raises(HomeAssistantError, match="own network"):
+    with pytest.raises(HomeAssistantError, match="not an address on your own network"):
         HomeAssistantClient(host="8.8.8.8", token=TOKEN)
+    with pytest.raises(HomeAssistantError, match="not an address on your own network"):
+        HomeAssistantClient(host="93.184.216.34", token=TOKEN)
 
 
 def test_client_requires_a_token():
@@ -298,3 +298,12 @@ def test_mpd_reports_an_unreachable_daemon():
     assert client.ping() is False
     with pytest.raises(MpdError, match="Could not reach MPD"):
         client.status()
+
+
+def test_hostname_gets_a_message_that_names_the_actual_problem():
+    """'homeassistant.local' is the first thing most users try, so the error
+    must say it needs an IP rather than implying the host is untrusted."""
+    with pytest.raises(HomeAssistantError, match="is a hostname"):
+        HomeAssistantClient(host="homeassistant.local", token=TOKEN)
+    with pytest.raises(MpdError, match="is a hostname"):
+        MpdClient(host="mpd.local")

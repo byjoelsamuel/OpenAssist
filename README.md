@@ -37,7 +37,7 @@ openassist models download     # wake word, speech-to-text, voice
 openassist listen              # say "hey assistant", then your request
 ```
 
-After that download, nothing contacts the network again.
+After that download nothing reaches the internet again. Home Assistant and MPD are still contacted over your own network, which is how they work.
 
 | Stage | Engine | Runs on |
 |---|---|---|
@@ -66,7 +66,9 @@ skills:
     token: ${ENV:OPENASSIST_HA_TOKEN}
 ```
 
-OpenAssist refuses any host that is not a private or loopback address, so it cannot be pointed at a vendor cloud by accident or by a bad config.
+`host` must be a literal IP address on your own network. A hostname such as `homeassistant.local` is rejected, because resolving it would itself be a lookup to the outside; use the IP your router shows. Public addresses are refused outright.
+
+This stops a typo or a copied config from sending your token somewhere it should not go. It is not a lock: `privacy.allow_hosts` exists for unusual setups, and anything you put there is permitted. Do not put a public address in it.
 
 ### Music
 
@@ -114,14 +116,21 @@ This is a deliberate trade-off. It will not answer open-ended questions the way 
 
 ## Privacy
 
-These are properties of the code, not promises:
+**No telemetry.** There is no analytics, crash reporting, or usage counter anywhere in the source. Grep for it.
 
-- **No outbound connections.** `openassist/privacy.py` patches `socket.connect` and raises on any address outside loopback and your LAN. `tests/test_privacy.py` asserts this.
-- **No telemetry.** There is no analytics, crash reporting, or usage counter anywhere in the source.
-- **No audio retention.** Audio is held in a ring buffer and overwritten. Nothing is written to disk unless you turn on `debug.save_audio` yourself.
-- **No cloud keys.** The only credentials are for services on your own network.
+**No audio retention.** Audio is held in a bounded in-memory ring buffer and overwritten as it goes. `audio/capture.py` has no disk path in it at all.
 
-Verify it yourself: `pip install pip-audit && pip-audit`, then read `privacy.py`. It is under 60 lines.
+**No cloud credentials.** The only credentials are for services on your own network. Nothing here has an account to sign into.
+
+**Egress guard.** `openassist/privacy.py` patches `socket.socket.connect` and raises on any address that is not loopback, private, or explicitly allowed. `tests/test_privacy.py` asserts it, and it blocks real requests.
+
+Be precise about what that guard is and is not:
+
+- It covers TCP connections made through Python's `socket`, which is how every network call in this project is made.
+- It does **not** cover DNS lookups, UDP, or a subprocess you add yourself. It is a backstop against a buggy or careless skill, not a sandbox against hostile code. If you install a third-party skill that wants to exfiltrate data, read it first.
+- It is installed when the assistant starts. `openassist models download` runs deliberately outside it, because downloading models is the one task that needs the internet.
+
+If you want a hard guarantee rather than a strong default, run it on a machine with no route out. The design assumes you might, which is the point.
 
 ## Open source disclosure
 
@@ -131,16 +140,17 @@ It is an independent clean-room project. It is not affiliated with, endorsed by,
 
 It builds on open source work by others, each under its own licence:
 
-| Component | Licence |
-|---|---|
-| [openWakeWord](https://github.com/dscripka/openWakeWord) | Apache-2.0 |
-| [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | MIT |
-| [Piper](https://github.com/rhasspy/piper) | MIT |
-| [Vosk](https://github.com/alphacep/vosk-api) | Apache-2.0 |
-| [python-mpd2](https://github.com/Mic92/python-mpd2) | LGPL-3.0 |
-| [webrtcvad](https://github.com/wiseman/py-webrtcvad) | BSD-3-Clause |
+| Component | Used for | Licence |
+|---|---|---|
+| [openWakeWord](https://github.com/dscripka/openWakeWord) | Wake word, optional | Apache-2.0 |
+| [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | Speech to text, optional | MIT |
+| [Piper](https://github.com/rhasspy/piper) | Speech synthesis, optional | MIT |
+| [Vosk](https://github.com/alphacep/vosk-api) | Speech to text, optional | Apache-2.0 |
+| [webrtcvad](https://github.com/wiseman/py-webrtcvad) | Endpointing, optional | BSD-3-Clause |
+| [PyYAML](https://github.com/yaml/pyyaml) | Config parsing, **required** | MIT |
+| [sounddevice](https://github.com/spatialaudio/python-sounddevice) | Audio I/O, optional | MIT |
 
-Speech models carry their own licences, listed in `docs/MODELS.md` after download.
+Speech models are downloaded separately and carry their own licences, which are not MIT. openWakeWord's bundled models and the Whisper weights are Apache-2.0 and MIT respectively; individual Piper voices vary, and some training corpora restrict commercial use. Check the licence of any voice you ship.
 
 ## Contributing
 

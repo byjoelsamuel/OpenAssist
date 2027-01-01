@@ -70,6 +70,9 @@ Every arrow is a plain function call on plain data. No stage knows about the sta
 - [x] `openassist doctor` to diagnose a broken install
 
 ### v0.2 — Voice in earnest
+- [ ] Accept a hostname for local services by resolving it and verifying every
+      resolved address is private, so `homeassistant.local` works without
+      weakening the address check
 - [ ] Barge-in: stop speaking when the user starts talking
 - [ ] Follow-up turns without repeating the wake word
 - [ ] Per-skill confirmation for irreversible actions (locks, garage doors)
