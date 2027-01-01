@@ -85,8 +85,27 @@ class OpenAssistSession(context: Context) : VoiceInteractionSession(context) {
             return
         }
 
-        maybeIntroduce()
-        startListening()
+        // The introduction is spoken before the microphone opens. Doing both
+        // at once meant the recogniser heard the assistant introducing itself
+        // and transcribed it as the user's first request.
+        if (shouldIntroduce()) {
+            markIntroduced()
+            orb.state = OrbView.State.SPEAKING
+            answerView.text = IntroSkill.FIRST_RUN_WRITTEN
+            transcriptView.text = ""
+            speaker?.speak(IntroSkill.FIRST_RUN_SPOKEN) {
+                main.post {
+                    if (!finished) {
+                        answerView.text = ""
+                        orb.state = OrbView.State.LISTENING
+                        transcriptView.setText(R.string.listening)
+                        startListening()
+                    }
+                }
+            }
+        } else {
+            startListening()
+        }
     }
 
     private fun hasMicrophonePermission(): Boolean =
@@ -95,14 +114,13 @@ class OpenAssistSession(context: Context) : VoiceInteractionSession(context) {
         ) == PackageManager.PERMISSION_GRANTED
 
     /** Says hello once, ever, then gets out of the way. */
-    private fun maybeIntroduce() {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_INTRODUCED, false)) return
-        prefs.edit().putBoolean(KEY_INTRODUCED, true).apply()
+    private fun shouldIntroduce(): Boolean =
+        !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_INTRODUCED, false)
 
-        answerView.text = IntroSkill.FIRST_RUN_WRITTEN
-        speaker?.speak(IntroSkill.FIRST_RUN_SPOKEN)
-    }
+    private fun markIntroduced() =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_INTRODUCED, true).apply()
 
     private fun startListening() {
         val created = Listener(context)

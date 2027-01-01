@@ -1,0 +1,138 @@
+# Builds and publishes the Android app. Keep this file's name: the version code
+# is this workflow's run number, and a renamed workflow starts again at 1,
+# which phones refuse to install over an existing copy.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Publish a release for this tag (e.g. v0.2.0). Created on the selected branch if it does not exist.'
+        required: false
+
+permissions:
+  contents: read # only the publish job below may write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.ver.outputs.release }}
+      tag: ${{ steps.ver.outputs.tag }}
+      name: ${{ steps.ver.outputs.name }}
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Release or test build?
+        id: ver
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then TAG="$GITHUB_REF_NAME"; else TAG="$INPUT_TAG"; fi
+          if [[ -n "$TAG" ]]; then
+            [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Tag must look like v1.2.3, got '$TAG'"; exit 1; }
+            NOTES="$GITHUB_WORKSPACE/.github/releases/$TAG.md"
+            [ -f "$NOTES" ] || { echo "::error::Missing .github/releases/$TAG.md"; exit 1; }
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "name=0.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Tests
+        run: ./gradlew :app:testDebugUnitTest
+
+      # ── Test builds: debug APK as a workflow artifact ─────────────────────
+      - name: Debug APK
+        if: steps.ver.outputs.release != 'true'
+        run: ./gradlew :app:assembleDebug -PversionCode=${{ github.run_number }} -PversionName=${{ steps.ver.outputs.name }}
+
+      - uses: actions/upload-artifact@v4
+        if: steps.ver.outputs.release != 'true'
+        with:
+          name: openassist-debug-${{ steps.ver.outputs.name }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      # ── Releases: signed APK, handed to the publish job ───────────────────
+      - name: Signed release APK
+        if: steps.ver.outputs.release == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.OPENASSIST_KEYSTORE_BASE64 }}
+          OPENASSIST_KEYSTORE_PASSWORD: ${{ secrets.OPENASSIST_KEYSTORE_PASSWORD }}
+          OPENASSIST_KEY_ALIAS: ${{ secrets.OPENASSIST_KEY_ALIAS }}
+          OPENASSIST_KEY_PASSWORD: ${{ secrets.OPENASSIST_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$OPENASSIST_KEYSTORE_PASSWORD" ] || [ -z "$OPENASSIST_KEY_ALIAS" ] || [ -z "$OPENASSIST_KEY_PASSWORD" ]; then
+            echo "::error::Signing secrets are missing (OPENASSIST_KEYSTORE_BASE64, OPENASSIST_KEYSTORE_PASSWORD, OPENASSIST_KEY_ALIAS, OPENASSIST_KEY_PASSWORD). Not publishing an unsigned release."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/openassist.jks"
+          OPENASSIST_KEYSTORE_FILE="$RUNNER_TEMP/openassist.jks" ./gradlew :app:assembleRelease \
+            -PversionCode=${{ github.run_number }} -PversionName=${{ steps.ver.outputs.name }}
+          rm "$RUNNER_TEMP/openassist.jks"
+          # Refuse to ship anything the signing config quietly skipped.
+          if [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
+            echo "::error::The release came out unsigned. The keystore secrets did not reach Gradle."
+            exit 1
+          fi
+          # Fixed name so releases/latest/download/openassist-android.apk works.
+          mv app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/openassist-android.apk"
+
+      - name: Confirm the signature and the permissions
+        if: steps.ver.outputs.release == 'true'
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
+          "$APKSIGNER" verify --print-certs "$RUNNER_TEMP/openassist-android.apk"
+          # The app's central promise, checked on the artifact that ships
+          # rather than on an intermediate build.
+          if "$AAPT" dump permissions "$RUNNER_TEMP/openassist-android.apk" | grep -q 'android.permission.INTERNET'; then
+            echo "::error::The release APK requests INTERNET. Not publishing."
+            exit 1
+          fi
+          "$AAPT" dump permissions "$RUNNER_TEMP/openassist-android.apk"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.ver.outputs.release == 'true'
+        with:
+          name: openassist-android
+          path: ${{ runner.temp }}/openassist-android.apk
+          if-no-files-found: error
+
+  # Runs no project code and no third-party actions, so nothing else ever
+  # holds write access.
+  publish:
+    needs: [apk]
+    if: needs.apk.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # publish GitHub Releases
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.apk.outputs.tag }}
+      NAME: ${{ needs.apk.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: openassist-android
+          path: dist
+      - name: Publish release
+        run: |
+          FILES=(dist/openassist-android.apk)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" --title "OpenAssist $NAME" \
+              --notes-file ".github/releases/$TAG.md" --latest
+          fi

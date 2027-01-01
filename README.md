@@ -19,7 +19,15 @@ anyway. OpenAssist takes that button and answers locally.
 
 ## Install
 
-No release build yet. To build it yourself:
+Download `openassist-android.apk` from
+[Releases](https://github.com/byjoelsamuel/OpenAssist/releases/latest) and open
+it. You will need to allow installing from unknown sources.
+
+> Upgrading from a build installed before v0.1.2? Uninstall it first. Those
+> were debug-signed, and Android refuses to replace an app with one signed by a
+> different key.
+
+To build it yourself:
 
 ```bash
 git clone https://github.com/byjoelsamuel/OpenAssist.git
@@ -27,6 +35,10 @@ cd OpenAssist
 ./gradlew assembleDebug
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
+
+Releases are built by pushing a `v*` tag; see
+[docs/PLAY_LISTING.md](docs/PLAY_LISTING.md) for signing and the store
+checklist.
 
 Then open OpenAssist and work through the three items on the setup screen. It
 shows the real state of each and will not pretend to be ready when it is not.
@@ -44,19 +56,29 @@ version, and there is no offline recognition to build on without it.
 
 | Say | It does |
 |---|---|
-| "What time is it" | Tells the time |
-| "What day is it" | Tells the date |
-| "Set a timer for five minutes" | Starts a countdown |
-| "How long is left" | Reports the soonest timer |
-| "Turn on the torch" | Torch on or off |
-| "Set the volume to 70 percent" | Sets media volume; also "louder", "quieter" |
-| "What's the battery" | Charge, and whether it is charging |
+| "What time is it" | Time and date |
+| "Set a timer for five minutes" | Countdown; also "how long is left", "cancel the timer" |
+| "Set an alarm for 7 30" | Hands it to your clock app, so it survives |
+| "Call Mum" | Opens the dialer, filled in |
+| "Text Sarah saying running late" | Opens your messaging app, filled in |
+| "Pause" / "next song" | Controls whatever is playing |
 | "Open WhatsApp" | Opens an app by name |
-| "Set an alarm for 7 30" | Hands it to your clock app |
-| "What's 15 percent of 80" | Arithmetic and percentages |
-| "Flip a coin" | Also rolls dice, picks a number in a range |
+| "Navigate to Euston" | Directions in your maps app |
+| "Turn on the torch" | Torch |
+| "Set the volume to 70 percent" | Volume; also "louder", "quieter" |
+| "Silence my phone" | Silent, vibrate, ring |
+| "Take a photo" | Opens the camera |
+| "Open wifi settings" | Settings panels |
+| "What's the battery" | Charge and charging state |
+| "What's 15 percent of 80" | Arithmetic |
+| "Flip a coin" | Dice, random numbers |
+| "Search for tide times" | Hands it to your browser, and says so |
 | "How does this work" | Explains itself |
 | "What can you do" | Lists all of the above |
+
+**Calls and messages are prepared, never sent.** OpenAssist opens your dialer
+or messaging app with everything filled in and leaves the last tap to you. A
+misheard name should not be able to ring someone.
 
 The first time you open it, it introduces itself in one sentence and gets out
 of the way.
@@ -79,6 +101,8 @@ is not true.
 - Nothing is written to disk: no transcripts, no audio, no history.
 - No analytics, no crash reporting, no identifiers, no account.
 
+Full policy: [PRIVACY.md](PRIVACY.md).
+
 **What to know:**
 
 - Android's speech recogniser is a separate app, usually Google's. It runs in
@@ -88,8 +112,12 @@ is not true.
   separate app does internally is outside any guarantee this project can make.
 - Text-to-speech is likewise a system engine. The setup screen reports whether
   the selected voice needs a network.
-- When smart home support lands it will talk to a hub on your own network,
-  which is a local connection but not no connection. It is not built yet.
+- Asking it to search the web, or for directions, hands your query to your
+  browser or maps app. That app then does what it does, under its own privacy
+  policy. OpenAssist says out loud when this happens, and still holds no
+  network permission of its own.
+- Contacts are read only at the moment you ask to call or message someone by
+  name, and only if you allow it. Decline, and everything else still works.
 
 ## How it works
 
