@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  sessionService points at the component that draws the assistant UI.
+  recognitionService is required by the platform even though OpenAssist does
+  its own recognition through SpeechRecognizer; it names the on-device
+  recogniser so the system has something to bind.
+  supportsAssist must be true for the assist gesture to reach this service.
+-->
+<voice-interaction-service
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="dev.openassist.assistant.OpenAssistSessionService"
+    android:recognitionService="dev.openassist.assistant.OpenAssistRecognitionService"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="false" />

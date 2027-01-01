@@ -1,162 +1,230 @@
 # OpenAssist
 
-A voice assistant that runs entirely on your own device. No cloud, no account, no API keys, no telemetry.
+An assistant for Android that answers when you hold the side button. It runs on
+the phone: no account, no server, and nothing recorded or uploaded.
 
-Ask it the time, set a timer, switch off the kitchen light, play an album. Everything — wake word, speech recognition, intent matching, speech synthesis — happens on your hardware. Unplug the network and it still works.
+Hold the side button and a pastel orb appears over whatever you were doing.
+Speak, and it answers.
 
-## Status
+> **v0.1.0 — early.** It tells the time, sets timers and answers a few
+> questions. Smart home and music are designed but not built; see
+> [Roadmap](#roadmap). Everything described below as working has been tested on
+> the JVM and compiles to an APK, but **nothing has yet run on a physical
+> phone** — see [What has and has not been tested](#what-has-and-has-not-been-tested).
 
-Alpha. The intent engine, skill system, timers, clock, Home Assistant control and MPD music control are implemented and tested. The voice stack (wake word, speech-to-text, text-to-speech) has working adapters but needs model files downloaded before first use. Text mode needs nothing at all.
+## Why
 
-Treat it as a starting point; `PLAN.md` lists what is still missing.
+Holding the side button on most Android phones opens an assistant that needs an
+account, sends what you say to a server, and often misunderstands the request
+anyway. OpenAssist takes that button and answers locally.
 
 ## Install
+
+No release build yet. To build it yourself:
 
 ```bash
 git clone https://github.com/byjoelsamuel/OpenAssist.git
 cd OpenAssist
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e .
+./gradlew assembleDebug
+adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
-That installs the core. Try it immediately, with no further setup:
+Then open OpenAssist and work through the three items on the setup screen. It
+shows the real state of each and will not pretend to be ready when it is not.
 
-```bash
-openassist ask "what time is it"
-openassist ask "set a timer for five minutes"
-openassist repl
-```
+| Step | Why |
+|---|---|
+| Make OpenAssist your assistant | So the side button reaches it. Android calls this the digital assistant role. |
+| Allow the microphone | It cannot hear you otherwise. |
+| On-device recognition | Without it, speech would go to a server, which OpenAssist will not do. |
 
-## Voice
-
-Voice needs model files, which are a few hundred megabytes and downloaded once:
-
-```bash
-pip install -e ".[voice]"
-openassist models download     # wake word, speech-to-text, voice
-openassist listen              # say "hey jarvis", then your request
-```
-
-After that download nothing reaches the internet again. Home Assistant and MPD are still contacted over your own network, which is how they work.
-
-| Stage | Engine | Runs on |
-|---|---|---|
-| Wake word | openWakeWord | CPU, ~1% of one core |
-| Speech to text | faster-whisper (`base.en`) | CPU, ~1s per utterance |
-| Text to speech | Piper | CPU, faster than real time |
-
-A Raspberry Pi 4 or better handles all three. On a `tiny.en` model it works on a Pi 3.
-
-openWakeWord ships models for `hey jarvis`, `hey mycroft`, `hey marvin` and `alexa`; `openassist models list` prints what your install has. A phrase outside that set needs a model trained for it, and OpenAssist refuses to start rather than quietly listening for words you did not choose.
-
-## Configuration
-
-```bash
-cp config/config.example.yaml config/config.yaml
-```
-
-`config/config.yaml` is gitignored. Tokens are never written into it — a value like `${ENV:OPENASSIST_HA_TOKEN}` is read from your environment at startup.
-
-### Smart home
-
-Point it at a Home Assistant instance on your own network:
-
-```yaml
-skills:
-  smarthome:
-    host: 192.168.1.40
-    token: ${ENV:OPENASSIST_HA_TOKEN}
-```
-
-`host` must be a literal IP address on your own network. A hostname such as `homeassistant.local` is rejected, because resolving it would itself be a lookup to the outside; use the IP your router shows. Public addresses are refused outright.
-
-This stops a typo or a copied config from sending your token somewhere it should not go. It is not a lock: `privacy.allow_hosts` exists for unusual setups, and anything you put there is permitted. Do not put a public address in it.
-
-### Music
-
-Plays your own files through [MPD](https://www.musicpd.org/):
-
-```yaml
-skills:
-  music:
-    host: 127.0.0.1
-    port: 6600
-```
-
-Streaming services are not supported, because every one of them requires a cloud account and sends your listening history somewhere. If you accept that trade-off, `mopidy-spotify` speaks the same MPD protocol and will work behind this skill.
-
-## Writing a skill
-
-A skill declares the phrases it answers and what to do when one matches:
-
-```python
-from openassist.skills.base import BaseSkill, Response, intent_handler
-
-class CoffeeSkill(BaseSkill):
-    name = "coffee"
-
-    def intents(self):
-        return {"coffee.brew": ["make (me) (a) coffee", "start the coffee"]}
-
-    @intent_handler("coffee.brew")
-    def _brew(self, intent, context):
-        return Response(speech="Brewing.")
-```
-
-Drop it in `src/openassist/skills/builtin/`, or ship it as a separate package registering under the `openassist.skills` entry point. See `docs/WRITING_SKILLS.md`.
+**Android 12 (API 31) or later.** On-device speech recognition arrived in that
+version, and there is no offline recognition to build on without it.
 
 ## What it understands
 
-Intent matching is deterministic pattern matching, not a neural classifier. You can read every phrase the assistant knows, and `openassist explain "..."` shows you which pattern fired:
+| Say | It does |
+|---|---|
+| "What time is it" | Tells the time |
+| "What day is it" | Tells the date |
+| "Set a timer for five minutes" | Starts a countdown |
+| "How long is left" | Reports the soonest timer |
+| "Cancel the timer" | Cancels it |
+| "What can you do" | Lists the above |
 
-```bash
-$ openassist explain "turn off the kitchen light"
-smarthome.set_state  <-  turn {state:onoff} (the) {device:text}
-```
-
-This is a deliberate trade-off. It will not answer open-ended questions the way a large model would. In exchange it is predictable, auditable, testable, and runs on a Pi.
+Phrasings are patterns, not a fixed script: "set a timer for five minutes",
+"timer for 5 minutes" and "set a 5 minute timer" all work, and so do
+contractions like "what's the time".
 
 ## Privacy
 
-**No telemetry.** There is no analytics, crash reporting, or usage counter anywhere in the source. Grep for it.
+This is the point of the project, so it is worth being exact about what is and
+is not true.
 
-**No audio retention.** Audio is held in a bounded in-memory ring buffer and overwritten as it goes. `audio/capture.py` has no disk path in it at all.
+**What is true:**
 
-**No cloud credentials.** The only credentials are for services on your own network. Nothing here has an account to sign into.
+- The app has no internet permission. It is not declared in the manifest, so the
+  operating system refuses network access to the app's own code. This is
+  enforced by Android, not by a promise in this README.
+- Speech is recognised by `createOnDeviceSpeechRecognizer`, which runs locally.
+- Nothing is written to disk: no transcripts, no audio, no history.
+- No analytics, no crash reporting, no identifiers, no account.
 
-**Egress guard.** `openassist/privacy.py` patches `socket.socket.connect` and raises on any address that is not loopback, private, or explicitly allowed. `tests/test_privacy.py` asserts it, and it blocks real requests.
+**What to know:**
 
-What the guard covers:
+- Android's speech recogniser is a separate app, usually Google's. It runs in
+  its own process under its own permissions. OpenAssist asks it for the
+  on-device recogniser specifically, and declines to listen at all when that is
+  unavailable rather than falling back to one that may upload. What that
+  separate app does internally is outside any guarantee this project can make.
+- Text-to-speech is likewise a system engine. The setup screen reports whether
+  the selected voice needs a network.
+- When smart home support lands it will talk to a hub on your own network,
+  which is a local connection but not no connection. It is not built yet.
 
-- It covers TCP connections made through Python's `socket`, which is how every network call in this project is made.
-- It does **not** cover DNS lookups, UDP, or a subprocess you add yourself. It is a backstop against a buggy or careless skill, not a sandbox against hostile code. If you install a third-party skill that wants to exfiltrate data, read it first.
-- It is installed when the assistant starts. `openassist models download` runs deliberately outside it, because downloading models is the one task that needs the internet.
+## How it works
 
-For a hard guarantee, run it on a machine with no route out. Nothing in the design depends on having one.
+```
+ side button held
+        │
+        ▼
+ VoiceInteractionService ──── the system binds this while OpenAssist
+        │                     is the assistant; it holds no microphone
+        ▼
+ VoiceInteractionSession ──── its own process, draws the orb over
+        │                     whatever is on screen
+        ├── SpeechRecognizer (on-device) ──► transcript
+        ├── RuleMatcher ──► intent + typed slots
+        ├── SkillRegistry ──► a skill handles it
+        └── TextToSpeech ──► spoken reply
+```
+
+Intent matching is deterministic: patterns with typed slots, compiled to
+regexes. A neural classifier would cover more phrasings, but it cannot be read,
+diffed, or explained to someone whose timer did not go off. Every pattern this
+app will match is in the source, and `Assistant.explain()` reports which one won
+and why.
+
+Slot types do double duty. `{duration:duration}` both constrains what can be
+captured and validates it, so "set a timer for the oven" fails to match instead
+of reaching the timer handler with nonsense in it.
+
+## Writing a skill
+
+A skill is plain Kotlin with no Android in it, which is why skills are testable
+without a device.
+
+```kotlin
+class CoffeeSkill : Skill {
+    override val name = "coffee"
+    override val summary = "Starts a brew"
+
+    override val patterns = mapOf(
+        "coffee.brew" to listOf(
+            "make (me) (a) coffee",
+            "brew {cups:number} cups",
+        ),
+    )
+
+    override fun handle(intent: Intent): Response {
+        val cups = intent.int("cups") ?: 1
+        return Response.ok("Brewing $cups.")
+    }
+}
+```
+
+Register it in `Assistant`. Pattern syntax:
+
+| Syntax | Meaning |
+|---|---|
+| `word` | Must appear |
+| `(word)` | Optional |
+| `(a\|an)` | Optional, any of these |
+| `{name:type}` | Captures a typed value |
+
+Slot types: `number`, `duration`, `onoff`, `percent`, `text`.
+
+## What has and has not been tested
+
+Being straight about this matters more than looking finished.
+
+**Verified:** 37 tests pass on the JVM, covering intent matching, slot
+parsing and every built-in skill. The app compiles to an installable APK, the
+assistant declaration is confirmed present in the built manifest, and the
+absence of the internet permission is checked by the build itself — `assemble`
+fails if anything adds it, and that check has been confirmed to fail when the
+permission is present rather than merely assumed to work.
+
+**Rendered in CI, not here:** five tests draw the real orb through Robolectric
+and check its pixels. They need a ~100 MB Android runtime jar that the build
+machine could not fetch past Maven Central's rate limiting, so they live in a
+separate task:
+
+```bash
+./gradlew :app:stageRobolectricRuntime   # fetches the runtime
+./gradlew :app:orbPreview                # renders, writes build/orb-preview/
+```
+
+Two invocations on purpose: Gradle resolves a test task's filters during
+configuration, so one command would configure the orb task before the runtime
+was staged. CI runs both and uploads the images, which is where to look at the
+orb without a phone.
+
+**Not verified:** nobody has held a side button yet. The build machine has no
+phone, no microphone and no KVM for an emulator, so the path from a real
+button-hold through the system's recogniser to a spoken reply has not run end to
+end. The pieces are each tested; the seam between them and the actual platform
+is not. In particular, whether the session window appears above a full-screen
+app on every manufacturer's build of Android is not something a unit test can
+answer.
+
+If you run it on a phone, what happens is genuinely useful information — please
+open an issue either way.
+
+## Roadmap
+
+| Version | What |
+|---|---|
+| 0.1 | Assistant role, orb, on-device speech, time and timers |
+| 0.2 | Timers that survive the session, via AlarmManager |
+| 0.3 | Smart home over a local hub |
+| 0.4 | Music control on the device |
+
+Deliberately out of scope: cloud fallback, accounts, telemetry, a wake word
+(holding the button is the point), and anything that would make the app want the
+internet permission it does not have.
 
 ## Open source disclosure
 
-OpenAssist is free software under the [MIT License](LICENSE). You may use, modify, distribute and sell it, including commercially, provided the copyright notice and licence text travel with it. It comes with no warranty.
+MIT licensed. Use it, change it, sell it, fork it; keep the copyright notice
+and the licence text, and understand that it comes with no warranty. Full terms
+in [LICENSE](LICENSE).
 
-It is an independent clean-room project. It is not affiliated with, endorsed by, or derived from Google, Apple, Amazon, or any assistant product of theirs. No proprietary code was decompiled, reverse-engineered, or copied. Where behaviour resembles a commercial assistant, that is convergence on the same obvious task, not shared implementation. "Google Assistant", "Siri" and "Alexa" are trademarks of their respective owners, used here only to describe what this project does differently.
+OpenAssist is not affiliated with, endorsed by, or derived from Google, Apple,
+Samsung or Amazon. It is not a reverse-engineered copy of any of their
+assistants. Google Assistant, Gemini, Siri, Bixby and Alexa run their
+understanding on servers that are not public, so there is nothing in them to
+copy. This app is an independent implementation built against Android's public
+assistant APIs, which any app may use. Those names appear here only to describe
+what this is an alternative to, and remain the trademarks of their owners.
 
-It builds on open source work by others, each under its own licence:
+Third-party components, all under permissive licences:
 
-| Component | Used for | Licence |
+| Component | Licence | Role |
 |---|---|---|
-| [openWakeWord](https://github.com/dscripka/openWakeWord) | Wake word, optional | Apache-2.0 |
-| [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | Speech to text, optional | MIT |
-| [Piper](https://github.com/rhasspy/piper) | Speech synthesis, optional | MIT |
-| [Vosk](https://github.com/alphacep/vosk-api) | Speech to text, optional | Apache-2.0 |
-| [webrtcvad](https://github.com/wiseman/py-webrtcvad) | Endpointing, optional | BSD-3-Clause |
-| [PyYAML](https://github.com/yaml/pyyaml) | Config parsing, **required** | MIT |
-| [sounddevice](https://github.com/spatialaudio/python-sounddevice) | Audio I/O, optional | MIT |
+| AndroidX / Material Components | Apache 2.0 | UI |
+| Kotlin standard library | Apache 2.0 | Language runtime |
+| JUnit | EPL 1.0 | Tests only |
+| Robolectric | Apache 2.0 | Tests only |
 
-Speech models are downloaded separately and carry their own licences, which are not MIT. openWakeWord's bundled models and the Whisper weights are Apache-2.0 and MIT respectively; individual Piper voices vary, and some training corpora restrict commercial use. Check the licence of any voice you ship.
+Speech recognition and speech synthesis come from the operating system and are
+not bundled.
 
 ## Contributing
 
-Issues and pull requests are welcome. Run `pytest` and `ruff check .` before opening one.
+Issues and pull requests are welcome, particularly from anyone who can run this
+on real hardware. A new skill needs tests; there is no device in CI, so a skill
+that cannot be tested on the JVM has its Android parts in the wrong place.
 
 ## Star history
 
@@ -164,4 +232,4 @@ Issues and pull requests are welcome. Run `pytest` and `ruff check .` before ope
 
 ## Licence
 
-MIT — see [LICENSE](LICENSE).
+[MIT](LICENSE)
