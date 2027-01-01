@@ -97,6 +97,17 @@ val stageRobolectricRuntime by tasks.registering(Copy::class) {
     }
 }
 
+// Only the variant suites exclude the orb: orbPreview below is the task that
+// runs it, and an exclusion applied to every Test task would silence it there
+// too, reporting success while running nothing.
+tasks.matching { it.name.startsWith("test") && it.name.endsWith("UnitTest") }
+    .configureEach {
+        (this as Test).filter {
+            excludeTestsMatching("dev.openassist.ui.*")
+            isFailOnNoMatchingTests = false
+        }
+    }
+
 tasks.withType<Test>().configureEach {
 
     systemProperty("robolectric.offline", "true")
@@ -108,15 +119,6 @@ tasks.withType<Test>().configureEach {
         "orb.preview.dir",
         layout.buildDirectory.dir("orb-preview").get().asFile.absolutePath,
     )
-    // Statically excluded: these need a real Android runtime and run in the
-    // dedicated task below. Deciding here by looking for the staged jar would
-    // read the directory at configuration time, before staging runs, which
-    // excluded them on every fresh clone.
-    filter {
-        excludeTestsMatching("dev.openassist.ui.*")
-        isFailOnNoMatchingTests = false
-    }
-
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
@@ -183,6 +185,23 @@ val orbPreview by tasks.registering(Test::class) {
 
     filter {
         includeTestsMatching("dev.openassist.ui.*")
+        // Matching nothing means the orb was not rendered, which is a failure
+        // for this task however green it looks.
+        isFailOnNoMatchingTests = true
+    }
+
+    val previewDir = layout.buildDirectory.dir("orb-preview")
+    doLast {
+        val written = previewDir.get().asFile.listFiles()
+            ?.filter { it.name.endsWith(".png") }
+            .orEmpty()
+        check(written.isNotEmpty()) {
+            "The orb tests ran but wrote no images to ${previewDir.get().asFile}."
+        }
+        logger.lifecycle("Wrote ${written.size} orb previews:")
+        written.sortedBy { it.name }.forEach {
+            logger.lifecycle("  ${it.name}  ${it.length() / 1024} KiB")
+        }
     }
 
     doFirst {
