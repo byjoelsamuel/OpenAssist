@@ -1,0 +1,66 @@
+# Copy to config/config.yaml and edit. config.yaml is gitignored.
+#
+# No API keys appear here or anywhere else. The only credentials OpenAssist
+# uses are for services on your own network, and they are read from environment
+# variables with ${ENV:NAME} so they are never written to disk by this project.
+
+audio:
+  input_device: null        # null uses the system default; `openassist doctor` lists devices
+  output_device: null
+  sample_rate: 16000
+  frame_ms: 30
+  vad_aggressiveness: 2     # 0 lenient, 3 strict. Raise it in a noisy room.
+  silence_timeout_ms: 900   # Silence before the assistant decides you finished
+  max_utterance_ms: 15000
+
+wake:
+  enabled: true
+  engine: openwakeword      # or 'none' for push-to-talk
+  phrase: hey assistant
+  threshold: 0.5            # Lower catches more, and misfires more
+
+stt:
+  engine: faster-whisper    # or 'vosk' on very limited hardware
+  model: base.en            # tiny.en on a Raspberry Pi 3
+  model_dir: models/stt
+  language: en
+  compute_type: int8
+
+tts:
+  engine: piper             # or 'espeak' to talk before downloading a voice
+  voice: en_US-amy-medium
+  model_dir: models/tts
+  speed: 1.0
+
+privacy:
+  # OpenAssist blocks outbound connections at the socket layer. Loopback and
+  # private LAN addresses are permitted; everything else raises.
+  enforce_egress_guard: true
+  allow_private_network: true
+  allow_hosts: []           # Extra exact IPs, if you run something unusual
+
+data_dir: data
+
+skills:
+  time_date:
+    enabled: true
+
+  timers:
+    enabled: true
+
+  smarthome:
+    enabled: true
+    # Your own Home Assistant, on your own network.
+    # Must be a literal IP address: "homeassistant.local" is rejected, because
+    # resolving a name would be a lookup off this device. Use what your router shows.
+    host: ""                # e.g. 192.168.1.40
+    port: 8123
+    token: ${ENV:OPENASSIST_HA_TOKEN}
+
+  music:
+    enabled: true
+    host: 127.0.0.1
+    port: 6600
+
+  help:
+    enabled: true

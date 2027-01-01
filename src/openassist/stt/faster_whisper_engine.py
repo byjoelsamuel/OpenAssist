@@ -1,0 +1,74 @@
+"""faster-whisper adapter.
+
+Whisper is the most accurate open speech recogniser that runs on a CPU.
+`base.en` is the default: roughly 150 MB, about a second per utterance on a
+modern laptop, and accurate enough for command phrases. Use `tiny.en` on a
+Raspberry Pi 3.
+"""
+
+from __future__ import annotations
+
+import array
+from pathlib import Path
+
+from openassist.stt.base import SttError
+
+__all__ = ["FasterWhisperEngine"]
+
+
+class FasterWhisperEngine:
+    name = "faster-whisper"
+
+    def __init__(
+        self,
+        model: str = "base.en",
+        model_dir: str = "models/stt",
+        language: str = "en",
+        compute_type: str = "int8",
+        **_: object,
+    ) -> None:
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as exc:  # pragma: no cover - depends on optional install
+            raise SttError(
+                "faster-whisper is not installed. Run: pip install 'openassist[stt]'"
+            ) from exc
+
+        self.language = language
+        download_root = Path(model_dir)
+        download_root.mkdir(parents=True, exist_ok=True)
+
+        try:
+            self._model = WhisperModel(
+                model,
+                device="cpu",
+                compute_type=compute_type,
+                download_root=str(download_root),
+                local_files_only=False,
+            )
+        except Exception as exc:  # pragma: no cover - model download or load failure
+            raise SttError(
+                f"Could not load Whisper model '{model}'. "
+                f"Run 'openassist models download' while online. Cause: {exc}"
+            ) from exc
+
+    def transcribe(self, audio: bytes, sample_rate: int = 16000) -> str:
+        if not audio:
+            return ""
+
+        # faster-whisper wants float32 in [-1, 1]; capture gives int16 PCM.
+        samples = array.array("h")
+        samples.frombytes(audio[: len(audio) - (len(audio) % 2)])
+        floats = [s / 32768.0 for s in samples]
+
+        try:
+            segments, _info = self._model.transcribe(
+                floats,
+                language=self.language,
+                beam_size=1,          # Greedy: commands are short, accuracy holds.
+                vad_filter=False,     # Endpointing already happened upstream.
+                condition_on_previous_text=False,
+            )
+            return " ".join(segment.text.strip() for segment in segments).strip()
+        except Exception as exc:  # pragma: no cover - runtime inference failure
+            raise SttError(f"Transcription failed: {exc}") from exc
