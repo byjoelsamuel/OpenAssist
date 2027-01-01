@@ -26,10 +26,16 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OrbViewTest {
 
-    private fun render(state: OrbView.State, level: Float = 0f, size: Int = 256): Bitmap {
+    private fun render(
+        state: OrbView.State,
+        level: Float = 0f,
+        size: Int = 256,
+        phase: Float = 0f,
+    ): Bitmap {
         val view = OrbView(ApplicationProvider.getApplicationContext())
         view.state = state
         view.level = level
+        view.setPhaseForPreview(phase)
         view.measure(
             View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY),
@@ -91,6 +97,41 @@ class OrbViewTest {
     }
 
     @Test
+    fun `the orb fills a round area rather than fading into a cloud`() {
+        val bitmap = render(OrbView.State.IDLE, size = 256)
+        val centre = bitmap.width / 2
+
+        // Walk out along two axes. A clipped circle reaches full opacity well
+        // inside its edge; an unbounded gradient does not, which is how the
+        // first version came out looking like a smudge.
+        val acrossOpaque = (0 until bitmap.width).count {
+            Color.alpha(bitmap.getPixel(it, centre)) > 200
+        }
+        val downOpaque = (0 until bitmap.height).count {
+            Color.alpha(bitmap.getPixel(centre, it)) > 200
+        }
+
+        assertTrue(acrossOpaque > bitmap.width / 2, "too transparent across: $acrossOpaque")
+        assertTrue(downOpaque > bitmap.height / 2, "too transparent down: $downOpaque")
+        // Round, not square: a full-width opaque run would mean the clip failed.
+        assertTrue(acrossOpaque < bitmap.width, "the orb is not round: $acrossOpaque")
+    }
+
+    @Test
+    fun `the drift changes the picture`() {
+        val start = render(OrbView.State.THINKING, size = 128, phase = 0f)
+        val later = render(OrbView.State.THINKING, size = 128, phase = 2f)
+
+        var differing = 0
+        for (x in 0 until start.width) {
+            for (y in 0 until start.height) {
+                if (start.getPixel(x, y) != later.getPixel(x, y)) differing++
+            }
+        }
+        assertTrue(differing > 500, "the orb looks static as it drifts: $differing pixels moved")
+    }
+
+    @Test
     fun `write previews for a human to look at`() {
         // Not an assertion so much as the only way to actually see the thing.
         val out = File(System.getProperty("orb.preview.dir") ?: "build/orb-preview")
@@ -99,6 +140,15 @@ class OrbViewTest {
             val level = if (state == OrbView.State.LISTENING) 0.8f else 0f
             val bitmap = render(state, level, size = 512)
             File(out, "orb-${state.name.lowercase()}.png").outputStream().use {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+
+        // Several phases of one state, because a still at a single phase shows
+        // none of the drift and every state looks identical.
+        for ((index, phase) in listOf(0f, 1.2f, 2.4f, 3.6f).withIndex()) {
+            val bitmap = render(OrbView.State.LISTENING, 0.6f, size = 512, phase = phase)
+            File(out, "orb-drift-$index.png").outputStream().use {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
         }

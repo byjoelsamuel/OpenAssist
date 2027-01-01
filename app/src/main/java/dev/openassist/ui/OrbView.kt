@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.util.AttributeSet
@@ -38,6 +39,9 @@ class OrbView @JvmOverloads constructor(
 
     private val blobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val clipPath = Path()
 
     private val palette = intArrayOf(
         ContextCompat.getColor(context, R.color.orb_pink),
@@ -52,6 +56,19 @@ class OrbView @JvmOverloads constructor(
 
     private var phase = 0f
     private var animator: ValueAnimator? = null
+
+    /**
+     * Advance the drift by hand.
+     *
+     * The animator needs a running frame clock, which a rendering test does not
+     * have, so previews at a single phase all look alike whatever state they
+     * claim. This lets a test step the motion and see it.
+     */
+    @androidx.annotation.VisibleForTesting
+    fun setPhaseForPreview(value: Float) {
+        phase = value
+        invalidate()
+    }
 
     /** 0..1, how loud the speaker is right now. Drives the halo only. */
     var level: Float = 0f
@@ -112,44 +129,77 @@ class OrbView @JvmOverloads constructor(
         // Listening breathes with the voice; thinking pulses on its own so the
         // user can tell the difference without reading anything.
         val breath = when (state) {
-            State.LISTENING -> 1f + smoothedLevel * 0.18f
+            State.LISTENING -> 1f + smoothedLevel * 0.16f
             State.THINKING -> 1f + 0.06f * sin(phase * 3f)
             State.SPEAKING -> 1f + 0.10f * sin(phase * 2f)
             State.IDLE -> 1f
         }
 
-        val orbRadius = radius * 0.62f * breath
+        val orbRadius = (radius * 0.80f * breath).coerceAtMost(radius - 1f)
 
         if (smoothedLevel > 0.01f && state == State.LISTENING) {
             haloPaint.shader = RadialGradient(
                 centreX, centreY, radius,
-                intArrayOf(Color.TRANSPARENT, withAlpha(palette[1], 0.25f), Color.TRANSPARENT),
-                floatArrayOf(0.55f, 0.78f, 1f),
+                intArrayOf(Color.TRANSPARENT, withAlpha(palette[1], 0.30f), Color.TRANSPARENT),
+                floatArrayOf(0.70f, 0.88f, 1f),
                 Shader.TileMode.CLAMP,
             )
-            canvas.drawCircle(centreX, centreY, radius * (0.8f + smoothedLevel * 0.2f), haloPaint)
+            canvas.drawCircle(centreX, centreY, radius, haloPaint)
         }
 
-        // Each blob orbits a small circle, so the gradients slide across one
-        // another instead of rotating as a rigid group.
-        val drift = orbRadius * 0.22f
+        // Clip to the circle so the orb always has a crisp round edge. Without
+        // this the blobs fade out independently and the shape reads as a vague
+        // cloud rather than a circle, which is most obvious when idle.
+        val saved = canvas.save()
+        clipPath.reset()
+        clipPath.addCircle(centreX, centreY, orbRadius, Path.Direction.CW)
+        canvas.clipPath(clipPath)
+
+        // A solid base keeps the interior opaque, so the colours layered on top
+        // read as colour rather than washing out against whatever is behind.
+        basePaint.shader = RadialGradient(
+            centreX, centreY, orbRadius,
+            intArrayOf(withAlpha(palette[2], 0.40f), withAlpha(palette[1], 0.55f)),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawCircle(centreX, centreY, orbRadius, basePaint)
+
+        // Each blob orbits a small circle at its own speed, so the overlaps
+        // keep changing instead of rotating as a rigid group. Drifting further
+        // than before keeps them from stacking into one grey wash.
+        val drift = orbRadius * 0.34f
         for (index in 0 until 3) {
             val angle = phase * speeds[index] + index * (Math.PI * 2 / 3).toFloat()
             val x = centreX + cos(angle) * drift
             val y = centreY + sin(angle) * drift
 
+            // Step by two through five colours so all of them appear rather
+            // than the first three doing all the work.
+            val core = palette[(index * 2) % palette.size]
+            val edge = palette[(index * 2 + 1) % palette.size]
+
             blobPaint.shader = RadialGradient(
-                x, y, orbRadius,
-                intArrayOf(
-                    withAlpha(palette[index], 0.95f),
-                    withAlpha(palette[index + 1], 0.55f),
-                    Color.TRANSPARENT,
-                ),
-                floatArrayOf(0f, 0.55f, 1f),
+                x, y, orbRadius * 0.95f,
+                intArrayOf(withAlpha(core, 0.92f), withAlpha(edge, 0.45f), Color.TRANSPARENT),
+                // A tighter falloff than before: fading across most of the
+                // radius is what made the colours disappear.
+                floatArrayOf(0f, 0.42f, 0.92f),
                 Shader.TileMode.CLAMP,
             )
-            canvas.drawCircle(x, y, orbRadius, blobPaint)
+            canvas.drawCircle(x, y, orbRadius * 0.95f, blobPaint)
         }
+
+        canvas.restoreToCount(saved)
+
+        // A soft rim settles the edge without drawing a hard outline.
+        rimPaint.shader = RadialGradient(
+            centreX, centreY, orbRadius,
+            intArrayOf(Color.TRANSPARENT, withAlpha(Color.WHITE, 0.38f)),
+            floatArrayOf(0.88f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawCircle(centreX, centreY, orbRadius, rimPaint)
     }
 
     private fun withAlpha(color: Int, fraction: Float): Int = Color.argb(
