@@ -9,6 +9,18 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- Needed to open apps by name. Without this the package manager
+             reports no installed apps at all on API 30 and above. This is
+             narrower than QUERY_ALL_PACKAGES: it sees only apps that have a
+             launcher icon, which is exactly the set a user can ask for. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- So an alarm can be handed to the phone's clock app. -->
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
     </queries>
 
     <application

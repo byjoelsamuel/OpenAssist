@@ -19,4 +19,9 @@
     <string name="action_done">Done</string>
     <string name="try_it">Try it</string>
     <string name="capabilities_heading">What it can do</string>
+    <string name="needs_microphone">OpenAssist needs permission to use the microphone. Open OpenAssist to grant it.</string>
+    <string name="recogniser_silent">The speech recogniser is not responding. Check that an on-device language is installed in voice input settings.</string>
+    <string name="how_to_heading">How to use it</string>
+    <string name="examples_heading">Try saying</string>
+    <string name="how_to_body">Hold the side button, wait for the orb, then speak.\n\nEverything runs on this phone. Nothing you say is sent anywhere, and nothing is saved.</string>
 </resources>

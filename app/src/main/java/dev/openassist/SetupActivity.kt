@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import dev.openassist.assistant.Assistant
+import dev.openassist.device.AndroidDeviceActions
 import dev.openassist.speech.Listener
 
 /**
@@ -61,8 +62,13 @@ class SetupActivity : AppCompatActivity() {
         micRow.action.setOnClickListener { requestMicrophone() }
         offlineRow.action.setOnClickListener { openVoiceInputSettings() }
 
+        // Built with the real device actions so the list matches what the
+        // assistant will actually answer on this phone.
+        val assistant = Assistant(AndroidDeviceActions(this))
         findViewById<TextView>(R.id.capabilities).text =
-            Assistant().capabilities().joinToString("\n") { "\u2022 $it" }
+            assistant.capabilities().joinToString("\n") { "\u2022 $it" }
+        findViewById<TextView>(R.id.examples).text =
+            EXAMPLES.joinToString("\n") { "\u201C$it\u201D" }
     }
 
     override fun onResume() {
@@ -144,5 +150,16 @@ class SetupActivity : AppCompatActivity() {
     private companion object {
         const val REQUEST_ROLE = 1
         const val REQUEST_MIC = 2
+
+        val EXAMPLES = listOf(
+            "What time is it",
+            "Set a timer for five minutes",
+            "Turn on the torch",
+            "Open WhatsApp",
+            "What's 15 percent of 80",
+            "Set an alarm for 7 30",
+            "What's the battery",
+            "What can you do",
+        )
     }
 }
