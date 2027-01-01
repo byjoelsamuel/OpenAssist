@@ -155,11 +155,14 @@ class OrbView @JvmOverloads constructor(
         clipPath.addCircle(centreX, centreY, orbRadius, Path.Direction.CW)
         canvas.clipPath(clipPath)
 
-        // A solid base keeps the interior opaque, so the colours layered on top
-        // read as colour rather than washing out against whatever is behind.
+        // A near-opaque base. At 55% the disc stayed translucent towards its
+        // rim, so it read as a haze rather than an object sitting over the
+        // screen, and the colours drawn on top lost against whatever showed
+        // through. The last few percent of transparency keep it from looking
+        // like a flat sticker.
         basePaint.shader = RadialGradient(
             centreX, centreY, orbRadius,
-            intArrayOf(withAlpha(palette[2], 0.40f), withAlpha(palette[1], 0.55f)),
+            intArrayOf(withAlpha(palette[2], 0.94f), withAlpha(palette[1], 0.88f)),
             floatArrayOf(0f, 1f),
             Shader.TileMode.CLAMP,
         )
