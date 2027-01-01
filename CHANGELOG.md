@@ -46,9 +46,17 @@ point all along.
 ### Tests
 
 37 JVM tests over intent matching, slot parsing and every built-in skill. Five
-further tests render the orb through Robolectric and check its pixels; they
-need a large Android runtime jar that the build machine could not fetch, so they
-are skipped with a message rather than quietly missing.
+further tests render the orb through Robolectric and check its pixels; they need
+a large Android runtime jar, so they run as `:app:orbPreview` after
+`:app:stageRobolectricRuntime` and CI uploads the images.
+
+The first version of that arrangement was wrong in a way worth recording: the
+test task decided whether to include the orb tests by looking for the staged
+jar, but Gradle evaluates those filters during configuration, before staging
+runs. On a fresh clone the directory was always empty at that moment, so the
+orb tests were excluded on every machine including CI, while the upload step
+reported success with nothing to upload. A guard meant to skip them gracefully
+had made them unreachable.
 
 The matcher arrived with a bug the suite caught: a leading optional group
 emitted its own trailing separator and the next word added a second, so

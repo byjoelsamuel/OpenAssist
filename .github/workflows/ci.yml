@@ -20,11 +20,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v3
 
       - name: Unit tests
-        # Covers the intent engine, the skills and the orb's rendering. Runners
-        # have network access, so the Robolectric runtime resolves and the orb
-        # tests actually run here even though they are skipped on machines
-        # that cannot fetch it.
+        # The intent engine and the skills. No models, no device, no network.
         run: ./gradlew :app:testDebugUnitTest
+
+      - name: Stage the Robolectric runtime
+        # A separate invocation on purpose. Gradle resolves a test task's
+        # filters during configuration, so the orb task must be configured by a
+        # later invocation that can already see the staged jar.
+        run: ./gradlew :app:stageRobolectricRuntime
+
+      - name: Render the orb
+        # Draws the real view and checks its pixels, then writes the previews
+        # uploaded below. This is the only place the orb is actually rendered:
+        # the build machine that wrote it could not fetch the runtime.
+        run: ./gradlew :app:orbPreview
 
       - name: Build
         # assembleDebug is finalized by checkNoInternetPermission, so this step
@@ -43,4 +52,7 @@ jobs:
         with:
           name: orb-previews
           path: app/build/orb-preview/
-          if-no-files-found: ignore
+          # Not 'ignore': an empty upload once reported success while the orb
+          # tests were silently excluded, which hid the fact that nothing had
+          # been rendered at all.
+          if-no-files-found: error

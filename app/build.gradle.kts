@@ -98,24 +98,6 @@ val stageRobolectricRuntime by tasks.registering(Copy::class) {
 }
 
 tasks.withType<Test>().configureEach {
-    dependsOn(stageRobolectricRuntime)
-
-    // Robolectric needs a real Android runtime jar. Without it the view tests
-    // cannot run at all, so they are excluded rather than left to fail with an
-    // error about downloads that says nothing about the code.
-    doFirst {
-        val staged = robolectricRuntimeDir.get().asFile
-        val available = staged.isDirectory && staged.listFiles()?.any {
-            it.name.endsWith(".jar")
-        } == true
-        if (!available) {
-            logger.warn(
-                "Robolectric runtime not staged, so the orb rendering tests are " +
-                    "skipped. Run ':app:stageRobolectricRuntime' with network access " +
-                    "to include them.",
-            )
-        }
-    }
 
     systemProperty("robolectric.offline", "true")
     systemProperty(
@@ -126,12 +108,12 @@ tasks.withType<Test>().configureEach {
         "orb.preview.dir",
         layout.buildDirectory.dir("orb-preview").get().asFile.absolutePath,
     )
+    // Statically excluded: these need a real Android runtime and run in the
+    // dedicated task below. Deciding here by looking for the staged jar would
+    // read the directory at configuration time, before staging runs, which
+    // excluded them on every fresh clone.
     filter {
-        val staged = robolectricRuntimeDir.get().asFile
-        val available = staged.isDirectory && staged.listFiles()?.any {
-            it.name.endsWith(".jar")
-        } == true
-        if (!available) excludeTestsMatching("dev.openassist.ui.*")
+        excludeTestsMatching("dev.openassist.ui.*")
         isFailOnNoMatchingTests = false
     }
 
@@ -175,3 +157,42 @@ val checkNoInternetPermission by tasks.registering {
 
 tasks.matching { it.name == "assembleDebug" || it.name == "assembleRelease" }
     .configureEach { finalizedBy(checkNoInternetPermission) }
+
+/**
+ * Renders the orb and checks its pixels.
+ *
+ * Separate from the main suite because it needs Robolectric's Android runtime,
+ * a large download that a rate-limited or offline machine cannot get. Run
+ * deliberately, it fails loudly when that runtime is missing, which is the
+ * right behaviour for a task whose whole purpose is to produce the images.
+ *
+ * It must be a second Gradle invocation after ':app:stageRobolectricRuntime',
+ * or a separate task as here: Gradle resolves a test task's filters during
+ * configuration, so anything that inspects the staged directory decides before
+ * staging has run.
+ */
+val orbPreview by tasks.registering(Test::class) {
+    group = "verification"
+    description = "Renders the orb through Robolectric and writes preview images."
+
+    dependsOn(stageRobolectricRuntime, "assembleDebugUnitTest")
+
+    val source = tasks.named<Test>("testDebugUnitTest")
+    testClassesDirs = files({ source.get().testClassesDirs })
+    classpath = files({ source.get().classpath })
+
+    filter {
+        includeTestsMatching("dev.openassist.ui.*")
+    }
+
+    doFirst {
+        val staged = robolectricRuntimeDir.get().asFile
+        val jar = staged.listFiles()?.firstOrNull { it.name.endsWith(".jar") }
+        check(jar != null) {
+            "The Robolectric Android runtime is not staged, so the orb cannot be " +
+                "rendered. ':app:stageRobolectricRuntime' needs network access to " +
+                "repo1.maven.org."
+        }
+        logger.lifecycle("Rendering the orb with ${jar.name}")
+    }
+}

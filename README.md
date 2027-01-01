@@ -155,11 +155,20 @@ absence of the internet permission is checked by the build itself — `assemble`
 fails if anything adds it, and that check has been confirmed to fail when the
 permission is present rather than merely assumed to work.
 
-**Written but not yet run:** five tests render the orb through Robolectric and
-check its pixels. They need a ~100 MB Android runtime jar that the build
-machine could not fetch (Maven Central rate-limited it), so they are skipped
-with a message rather than silently absent. They should run for anyone with
-ordinary network access.
+**Rendered in CI, not here:** five tests draw the real orb through Robolectric
+and check its pixels. They need a ~100 MB Android runtime jar that the build
+machine could not fetch past Maven Central's rate limiting, so they live in a
+separate task:
+
+```bash
+./gradlew :app:stageRobolectricRuntime   # fetches the runtime
+./gradlew :app:orbPreview                # renders, writes build/orb-preview/
+```
+
+Two invocations on purpose: Gradle resolves a test task's filters during
+configuration, so one command would configure the orb task before the runtime
+was staged. CI runs both and uploads the images, which is where to look at the
+orb without a phone.
 
 **Not verified:** nobody has held a side button yet. The build machine has no
 phone, no microphone and no KVM for an emulator, so the path from a real
