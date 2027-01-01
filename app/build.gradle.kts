@@ -82,9 +82,18 @@ val stageRobolectricRuntime by tasks.registering(Copy::class) {
     // A public mirror that rate-limits, or no network at all, should not stop
     // the rest of the suite running. The orb tests are skipped in that case
     // and the test task says so, rather than failing for an unrelated reason.
-    isEnabled = true
     onlyIf {
-        runCatching { robolectricRuntime.resolve() }.isSuccess
+        val resolved = runCatching { robolectricRuntime.resolve() }
+        if (resolved.isFailure) {
+            // Say why rather than reporting success with an empty directory.
+            logger.warn(
+                "Could not fetch the Robolectric Android runtime, so the orb " +
+                    "rendering tests will be skipped: " +
+                    (resolved.exceptionOrNull()?.message?.lines()?.firstOrNull()
+                        ?: "unknown reason"),
+            )
+        }
+        resolved.isSuccess
     }
 }
 
