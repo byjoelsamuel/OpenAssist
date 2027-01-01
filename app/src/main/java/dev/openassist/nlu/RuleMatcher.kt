@@ -44,7 +44,11 @@ class RuleMatcher {
      * that is mostly wildcard, so "stop the timer" beats "stop {what:text}".
      */
     fun matchAll(text: String): List<IntentMatch> {
-        val normalised = normalise(text)
+        // Matching runs on normalised text, but captured values are taken from
+        // the original words. Returning the normalised form lowercased a place
+        // name, a search query and, worst of all, the body of a message
+        // someone was about to send.
+        val (normalised, originalWords) = normaliseKeepingWords(text)
         if (normalised.isEmpty()) return emptyList()
 
         val results = mutableListOf<IntentMatch>()
@@ -54,7 +58,11 @@ class RuleMatcher {
             val slots = mutableMapOf<String, Any>()
             var rejected = false
             for ((slotName, slotType) in candidate.slotTypes) {
-                val raw = match.groups[slotName]?.value ?: run { rejected = true; null } ?: break
+                val group = match.groups[slotName] ?: run { rejected = true; null } ?: break
+                // The parsers lowercase whatever they are given, so handing
+                // them the original words costs nothing and keeps the casing
+                // for the text slots that need it.
+                val raw = originalSpan(normalised, originalWords, group.range) ?: group.value
                 val parse = Slots.parsers[slotType] ?: error("Unknown slot type '$slotType'")
                 val value = parse(raw)
                 if (value == null) {
@@ -171,11 +179,60 @@ class RuleMatcher {
          * "what's" becomes "whats" and not "what s". Recognisers emit
          * apostrophes constantly, so splitting there breaks ordinary speech.
          */
-        fun normalise(text: String): String = text
-            .lowercase()
-            .replace(Regex("""['\u2019\u02bc`]"""), "")
-            .replace(Regex("""[^\w\s%]"""), " ")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
+        fun normalise(text: String): String = normaliseKeepingWords(text).first
+
+        /**
+         * Normalise, and keep the original words alongside.
+         *
+         * Normalising word by word means the result has exactly one space
+         * between words, so the nth word of the normalised string is the nth
+         * entry of the returned list. That alignment is what lets a captured
+         * slot be read back with its original casing.
+         */
+        fun normaliseKeepingWords(text: String): Pair<String, List<String>> {
+            val originals = mutableListOf<String>()
+            val normalisedWords = mutableListOf<String>()
+
+            for (candidate in text.trim().split(Regex("""\s+"""))) {
+                if (candidate.isEmpty()) continue
+                // Punctuation inside a word splits it, so one original word can
+                // yield more than one; each piece keeps the same source text so
+                // a span covering any of them reads back sensibly.
+                val cleaned = candidate
+                    .replace(Regex("""['\u2019\u02bc`]"""), "")
+                    .replace(Regex("""[^\w\s%]"""), " ")
+                    .trim()
+                if (cleaned.isEmpty()) continue
+
+                for (piece in cleaned.split(Regex("""\s+"""))) {
+                    if (piece.isEmpty()) continue
+                    normalisedWords += piece.lowercase()
+                    originals += piece
+                }
+            }
+            return normalisedWords.joinToString(" ") to originals
+        }
+
+        /**
+         * The original words behind a span of the normalised string.
+         *
+         * Returns null when the span does not line up with word boundaries,
+         * and the caller falls back to the normalised text rather than
+         * returning something mangled.
+         */
+        internal fun originalSpan(
+            normalised: String,
+            originalWords: List<String>,
+            range: IntRange,
+        ): String? {
+            if (range.isEmpty() || originalWords.isEmpty()) return null
+            if (range.first < 0 || range.last >= normalised.length) return null
+
+            val first = normalised.take(range.first).count { it == ' ' }
+            val last = normalised.take(range.last + 1).count { it == ' ' }
+            if (first > last || last >= originalWords.size) return null
+
+            return originalWords.subList(first, last + 1).joinToString(" ")
+        }
     }
 }

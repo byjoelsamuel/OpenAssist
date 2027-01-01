@@ -3,6 +3,12 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Optional, and only to turn a spoken name into a number. OpenAssist
+         does NOT take CALL_PHONE or SEND_SMS: it opens the dialer or the
+         messaging app with the details filled in, so a misheard name cannot
+         ring someone or send a message on its own. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
     <!-- Apps targeting API 30+ must declare which services they look up, or
          the recogniser is invisible to the package manager. -->
     <queries>
@@ -20,6 +26,30 @@
         <!-- So an alarm can be handed to the phone's clock app. -->
         <intent>
             <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
+        <!-- Dialer, messaging, maps, browser and camera, so the package
+             manager can tell us whether each handoff has somewhere to go. -->
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.WEB_SEARCH" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
         </intent>
     </queries>
 

@@ -1,9 +1,40 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
 val robolectricRuntime: Configuration by configurations.creating
+
+/**
+ * Release signing, read from a file that is never committed.
+ *
+ * Create keystore.properties next to this file with storeFile, storePassword,
+ * keyAlias and keyPassword, or set the same values as the environment
+ * variables OPENASSIST_STORE_FILE, OPENASSIST_STORE_PASSWORD,
+ * OPENASSIST_KEY_ALIAS and OPENASSIST_KEY_PASSWORD. Without either, the
+ * release build still assembles and is simply left unsigned, so a missing key
+ * cannot silently produce a debug-signed release.
+ */
+val signingProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+fun signingValue(key: String, environmentName: String): String? =
+    signingProperties.getProperty(key) ?: System.getenv(environmentName)
+
+val releaseStoreFile = signingValue("storeFile", "OPENASSIST_KEYSTORE_FILE")
+    ?: System.getenv("OPENASSIST_STORE_FILE")
+val releaseStorePassword = signingValue("storePassword", "OPENASSIST_KEYSTORE_PASSWORD")
+    ?: System.getenv("OPENASSIST_STORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "OPENASSIST_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "OPENASSIST_KEY_PASSWORD")
+
+val hasReleaseSigning = listOf(
+    releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword,
+).all { !it.isNullOrBlank() } && file(releaseStoreFile!!).exists()
 
 android {
     namespace = "dev.openassist"
@@ -16,15 +47,47 @@ android {
         // without it there is no offline recognition to build on.
         minSdk = 31
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.1.1"
+        // CI passes -PversionCode=<run number> -PversionName=<tag without v>.
+        // The defaults are for local builds only.
+        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 2
+        versionName = (project.findProperty("versionName") as String?) ?: "0.1.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            // Never fall back to the debug key. A release signed with it
+            // cannot be published, and anyone who installed it could not
+            // upgrade to a properly signed build afterwards.
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                null
+            }
+        }
+
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
         }
     }
 

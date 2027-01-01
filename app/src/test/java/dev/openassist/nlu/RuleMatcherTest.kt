@@ -83,6 +83,28 @@ class RuleMatcherTest {
         assertNull(matcher.match(""))
     }
 
+    @Test fun `a captured slot keeps its original casing`() {
+        // Lowercasing a place name is survivable. Lowercasing the body of a
+        // message someone is about to send is not.
+        val matcher = matcherWith("send" to listOf("text {who:text} saying {body:text}"))
+        val intent = matcher.match("text Mum saying I'm at King's Cross")
+        assertEquals("Mum", intent?.string("who"))
+        assertEquals("Im at Kings Cross", intent?.string("body"))
+    }
+
+    @Test fun `punctuation between words does not shift the captured span`() {
+        val matcher = matcherWith("go" to listOf("navigate to {place:text}"))
+        assertEquals(
+            "Manchester Piccadilly",
+            matcher.match("Navigate to Manchester Piccadilly.")?.string("place"),
+        )
+    }
+
+    @Test fun `typed slots still parse when given original casing`() {
+        val matcher = matcherWith("t" to listOf("set a timer for {duration:duration}"))
+        assertEquals(300, matcher.match("Set A Timer For FIVE MINUTES")?.int("duration"))
+    }
+
     @Test fun `the original transcript is kept on the intent`() {
         val matcher = matcherWith("time.now" to listOf("what time is it"))
         assertEquals("What time is it?", matcher.match("What time is it?")?.text)

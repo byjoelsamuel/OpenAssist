@@ -1,6 +1,52 @@
 # Changelog
 
-## 0.1.1 — unreleased
+## 0.1.2 — unreleased
+
+### Fixed
+
+- **The first reply after opening was silently dropped.** Text-to-speech takes
+  a moment to start, and `speak()` discarded anything said before it was ready.
+  Almost every first reply lands in that window, so the assistant showed its
+  answer and said nothing. Utterances are now held until the engine is ready.
+- **The introduction talked over the microphone.** It was spoken while the
+  recogniser was already listening, so the assistant transcribed its own voice
+  as the user's first request. The two are now sequenced.
+- **Captured text was lowercased.** Matching runs on normalised text, and slot
+  values were read from it, so "Manchester Piccadilly" came back as
+  "manchester piccadilly" — survivable for a map query, not for the body of a
+  message about to be sent. Values now come from the original words.
+
+### Added
+
+- Calls and messages: "call Mum", "text Sarah saying running late". Both open
+  the dialer or messaging app filled in. The app deliberately does not hold
+  `CALL_PHONE` or `SEND_SMS`, so a misheard name cannot ring anyone.
+- Media control for whatever is playing: play, pause, skip, back.
+- Navigation, web search, camera and settings panels, handed to the apps that
+  own them.
+- Silent, vibrate and ring.
+- Contacts are read only when you ask to reach someone by name, and only with
+  permission. The app says so plainly when it lacks it.
+
+### Releasing
+
+- A release build that is signed, minified and shrunk: 2.3 MB against 12 MB.
+- **Release builds never fall back to the debug key.** With no key configured
+  the output is left unsigned rather than debug-signed, because a debug-signed
+  release cannot be published and blocks every future upgrade for anyone who
+  installed it.
+- Debug builds carry a `.debug` application id, so they sit alongside a release
+  install instead of colliding with it.
+- A tag-triggered release workflow: version code from the run number, release
+  notes required at `.github/releases/vX.Y.Z.md`, signing from repository
+  secrets, and a publish job that runs no project code so nothing else holds
+  write access.
+- The signed APK is checked for the `INTERNET` permission again after signing.
+  The artifact that ships is the one that gets verified.
+- `PRIVACY.md` and `docs/PLAY_LISTING.md` for the store listing and the Data
+  safety form.
+
+## 0.1.1 — superseded
 
 ### Fixed
 

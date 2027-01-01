@@ -9,9 +9,13 @@ import dev.openassist.skills.builtin.AppsSkill
 import dev.openassist.skills.builtin.ChanceSkill
 import dev.openassist.skills.builtin.DeviceSkill
 import dev.openassist.skills.builtin.EasterEggSkill
+import dev.openassist.skills.builtin.HandoffSkill
 import dev.openassist.skills.builtin.HelpSkill
 import dev.openassist.skills.builtin.IntroSkill
 import dev.openassist.skills.builtin.MathSkill
+import dev.openassist.skills.builtin.MediaSkill
+import dev.openassist.skills.builtin.PeopleSkill
+import dev.openassist.skills.builtin.RingerSkill
 import dev.openassist.skills.builtin.TimeSkill
 import dev.openassist.skills.builtin.TimerSkill
 
@@ -43,6 +47,10 @@ class Assistant(
             registry.register(DeviceSkill(device))
             registry.register(AppsSkill(device))
             registry.register(AlarmSkill(device))
+            registry.register(PeopleSkill(device))
+            registry.register(MediaSkill(device))
+            registry.register(RingerSkill(device))
+            registry.register(HandoffSkill(device))
         }
 
         registry.register(EasterEggSkill())

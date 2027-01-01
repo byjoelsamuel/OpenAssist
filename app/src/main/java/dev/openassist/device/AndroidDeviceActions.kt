@@ -104,6 +104,146 @@ class AndroidDeviceActions(private val context: Context) : DeviceActions {
         }
     }
 
+    // --- people ------------------------------------------------------------
+
+    override fun canReadContacts(): Boolean =
+        context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) ==
+            PackageManager.PERMISSION_GRANTED
+
+    override fun findContacts(name: String): List<DeviceActions.Contact> {
+        if (!canReadContacts() || name.isBlank()) return emptyList()
+
+        val uri = android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+        val columns = arrayOf(
+            android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,
+        )
+
+        return try {
+            context.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+                val names = mutableListOf<DeviceActions.Contact>()
+                val nameColumn = cursor.getColumnIndexOrThrow(columns[0])
+                val numberColumn = cursor.getColumnIndexOrThrow(columns[1])
+                while (cursor.moveToNext()) {
+                    val found = cursor.getString(nameColumn) ?: continue
+                    val number = cursor.getString(numberColumn) ?: continue
+                    names += DeviceActions.Contact(found, number)
+                }
+                names.distinctBy { it.name to it.number }
+            }.orEmpty()
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not read contacts", error)
+            emptyList()
+        }
+    }
+
+    override fun dial(number: String): Boolean = start(
+        Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + android.net.Uri.encode(number))),
+    )
+
+    override fun composeMessage(number: String, body: String): Boolean {
+        val intent = Intent(
+            Intent.ACTION_SENDTO,
+            android.net.Uri.parse("smsto:" + android.net.Uri.encode(number)),
+        ).putExtra("sms_body", body)
+        return start(intent)
+    }
+
+    // --- handing off to other apps ----------------------------------------
+
+    override fun media(action: DeviceActions.MediaAction): Boolean {
+        val code = when (action) {
+            DeviceActions.MediaAction.PLAY_PAUSE -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            DeviceActions.MediaAction.NEXT -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+            DeviceActions.MediaAction.PREVIOUS -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            DeviceActions.MediaAction.STOP -> android.view.KeyEvent.KEYCODE_MEDIA_STOP
+        }
+        return try {
+            // Down then up: a single event is ignored by most players.
+            audio.dispatchMediaKeyEvent(
+                android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code),
+            )
+            audio.dispatchMediaKeyEvent(
+                android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code),
+            )
+            true
+        } catch (error: Exception) {
+            Log.w(TAG, "Media key refused", error)
+            false
+        }
+    }
+
+    override fun navigateTo(place: String): Boolean {
+        val query = android.net.Uri.encode(place)
+        val directions = Intent(
+            Intent.ACTION_VIEW,
+            android.net.Uri.parse("google.navigation:q=$query"),
+        )
+        if (start(directions)) return true
+        // Any maps app understands a geo: query, so fall back to that.
+        return start(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=$query")))
+    }
+
+    override fun webSearch(query: String): Boolean {
+        val intent = Intent(Intent.ACTION_WEB_SEARCH)
+            .putExtra(android.app.SearchManager.QUERY, query)
+        if (start(intent)) return true
+        return start(
+            Intent(
+                Intent.ACTION_VIEW,
+                android.net.Uri.parse(
+                    "https://duckduckgo.com/?q=" + android.net.Uri.encode(query),
+                ),
+            ),
+        )
+    }
+
+    override fun openCamera(): Boolean =
+        start(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+
+    override fun openSettings(panel: DeviceActions.SettingsPanel): Boolean {
+        val action = when (panel) {
+            DeviceActions.SettingsPanel.WIFI -> android.provider.Settings.ACTION_WIFI_SETTINGS
+            DeviceActions.SettingsPanel.BLUETOOTH ->
+                android.provider.Settings.ACTION_BLUETOOTH_SETTINGS
+            DeviceActions.SettingsPanel.SOUND -> android.provider.Settings.ACTION_SOUND_SETTINGS
+            DeviceActions.SettingsPanel.BATTERY ->
+                android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS
+            DeviceActions.SettingsPanel.DISPLAY -> android.provider.Settings.ACTION_DISPLAY_SETTINGS
+            DeviceActions.SettingsPanel.ALL -> android.provider.Settings.ACTION_SETTINGS
+        }
+        return start(Intent(action))
+    }
+
+    override fun setRinger(mode: DeviceActions.Ringer): Boolean {
+        val wanted = when (mode) {
+            DeviceActions.Ringer.NORMAL -> AudioManager.RINGER_MODE_NORMAL
+            DeviceActions.Ringer.VIBRATE -> AudioManager.RINGER_MODE_VIBRATE
+            DeviceActions.Ringer.SILENT -> AudioManager.RINGER_MODE_SILENT
+        }
+        return try {
+            audio.ringerMode = wanted
+            audio.ringerMode == wanted
+        } catch (error: SecurityException) {
+            // Silent counts as Do Not Disturb on modern Android and needs a
+            // policy grant the app deliberately does not hold.
+            Log.i(TAG, "Ringer change refused by policy", error)
+            false
+        }
+    }
+
+    private fun start(intent: Intent): Boolean = try {
+        if (intent.resolveActivity(context.packageManager) == null) {
+            false
+        } else {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        }
+    } catch (error: Exception) {
+        Log.w(TAG, "Could not start ${intent.action}", error)
+        false
+    }
+
     private companion object {
         const val TAG = "OpenAssist/Device"
     }
