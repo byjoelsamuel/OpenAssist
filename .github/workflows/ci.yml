@@ -7,6 +7,7 @@ on:
 
 jobs:
   test:
+    name: Core (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -32,3 +33,44 @@ jobs:
         # No models, no audio hardware, no network. If the suite ever needs
         # any of those, something has leaked out of the adapter layer.
         run: pytest -q
+
+  voice:
+    name: Voice stack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install espeak-ng
+        # Used to generate test speech. Runners have no microphone, so the
+        # wake word and speech-to-text paths are driven by synthesised audio.
+        run: sudo apt-get update && sudo apt-get install -y espeak-ng
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pip install openwakeword faster-whisper
+
+      - name: Cache speech models
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: stt-tiny-en-v1
+
+      - name: Download speech-to-text model
+        run: |
+          python -c "
+          from faster_whisper import WhisperModel
+          WhisperModel('tiny.en', device='cpu', compute_type='int8', download_root='models/stt')
+          "
+        env:
+          HF_HUB_DISABLE_XET: "1"
+
+      - name: Test the voice stack
+        # These caught three openWakeWord API mismatches and an input-type bug
+        # in the Whisper adapter that the model-free suite could not see.
+        run: pytest -q tests/test_wake.py tests/test_stt.py -rs

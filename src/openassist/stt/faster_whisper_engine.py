@@ -8,7 +8,6 @@ Raspberry Pi 3.
 
 from __future__ import annotations
 
-import array
 from pathlib import Path
 
 from openassist.stt.base import SttError
@@ -67,14 +66,19 @@ class FasterWhisperEngine:
         if not audio:
             return ""
 
-        # faster-whisper wants float32 in [-1, 1]; capture gives int16 PCM.
-        samples = array.array("h")
-        samples.frombytes(audio[: len(audio) - (len(audio) % 2)])
-        floats = [s / 32768.0 for s in samples]
+        # faster-whisper wants a float32 numpy array in [-1, 1]; capture gives
+        # int16 PCM. Anything that is not an ndarray is treated as a file path
+        # and handed to the audio decoder, so a plain list of floats fails with
+        # an error that says nothing about the real cause. numpy is a hard
+        # dependency of faster-whisper, so importing it here adds nothing.
+        import numpy as np
+
+        usable = audio[: len(audio) - (len(audio) % 2)]
+        samples = np.frombuffer(usable, dtype=np.int16).astype(np.float32) / 32768.0
 
         try:
             segments, _info = self._model.transcribe(
-                floats,
+                samples,
                 language=self.language,
                 beam_size=1,          # Greedy: commands are short, accuracy holds.
                 vad_filter=False,     # Endpointing already happened upstream.

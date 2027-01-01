@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from pathlib import Path
 
 from openassist import __version__
 from openassist.config import Config, ConfigError, load_config
@@ -258,9 +259,41 @@ def _cmd_models(args: argparse.Namespace) -> int:
     OpenAssist ever does. It is kept separate and explicit for that reason.
     """
     if args.action == "list":
-        print("Speech to text:  base.en (default), tiny.en, small.en")
-        print("Voices:          en_US-amy-medium (default), en_GB-alan-medium")
-        print("Wake words:      hey_assistant, hey_jarvis, alexa, hey_mycroft")
+        config = _load(args)
+        print(f"Config wake phrase:  {config.wake.phrase}")
+        print(f"Config STT model:    {config.stt.model}  (in {config.stt.model_dir})")
+        print(f"Config voice:        {config.tts.voice}  (in {config.tts.model_dir})")
+
+        # Report what this machine actually has, rather than a hardcoded list
+        # that drifts from the installed package.
+        print("\nWake phrases installed:")
+        try:
+            from openassist.wake.openwakeword_engine import OpenWakeWordEngine
+
+            phrases = OpenWakeWordEngine.available_phrases(
+                config.wake.model_path or "models/wake"
+            )
+            for phrase in phrases:
+                marker = "  <- configured" if phrase == config.wake.phrase else ""
+                print(f"  {phrase}{marker}")
+            if not phrases:
+                print("  none found")
+            elif config.wake.phrase not in phrases:
+                print(
+                    f"\n  Note: wake.phrase is '{config.wake.phrase}', which has no "
+                    "model. Choose one above, or set wake.model_path."
+                )
+        except ImportError:
+            print("  openwakeword is not installed")
+
+        print("\nSpeech-to-text models found:")
+        stt_dir = Path(config.stt.model_dir)
+        found = sorted(p.name for p in stt_dir.iterdir()) if stt_dir.is_dir() else []
+        for name in found:
+            print(f"  {name}")
+        if not found:
+            print("  none — run 'openassist models download'")
+
         return 0
 
     print("Downloading models. This is the only network access OpenAssist performs.")
@@ -293,15 +326,22 @@ def _cmd_models(args: argparse.Namespace) -> int:
             f"{config.stt.model_dir}/"
         )
 
+    # openWakeWord ships its wake word models inside the package, so there is
+    # nothing to fetch. Earlier versions exposed a download helper; calling it
+    # now raises AttributeError, so report what is actually present instead.
     try:
-        import openwakeword.utils
+        from openassist.wake.openwakeword_engine import OpenWakeWordEngine
 
-        openwakeword.utils.download_models()
-        print("  wake word models ready")
+        phrases = OpenWakeWordEngine.available_phrases("models/wake")
+        if phrases:
+            print(f"  wake words available: {', '.join(phrases)}")
+        else:
+            print("  wake word: no models found")
+            failures += 1
     except ImportError:
         print("  wake word: openwakeword not installed, skipped")
     except Exception as exc:  # noqa: BLE001
-        print(f"  wake word failed: {exc}")
+        print(f"  wake word check failed: {exc}")
         failures += 1
 
     print(

@@ -53,6 +53,10 @@ class EasterEggSkill(BaseSkill):
                 "why are we here",
                 "what is my purpose",
                 "tell me the meaning of life",
+                # Speech recognisers routinely clip the leading "what's" from
+                # this phrase, so the bare form has to match as well.
+                "the meaning of life",
+                "meaning of life",
             ],
         }
 

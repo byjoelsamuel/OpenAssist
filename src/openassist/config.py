@@ -86,7 +86,7 @@ class AudioConfig:
 class WakeConfig:
     enabled: bool = True
     engine: str = "openwakeword"
-    phrase: str = "hey assistant"
+    phrase: str = "hey jarvis"
     model_path: str | None = None
     threshold: float = 0.5
 
