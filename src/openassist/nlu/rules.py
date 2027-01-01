@@ -33,6 +33,11 @@ def normalise(text: str) -> str:
     """Lowercase, strip punctuation and filler, and collapse whitespace."""
     text = unicodedata.normalize("NFKD", text)
     text = text.lower()
+    # Apostrophes are deleted rather than replaced with a space, so "what's"
+    # becomes "whats" and matches the contracted templates. Replacing them
+    # with a space splits every contraction in two and breaks the voice path,
+    # because speech recognisers emit apostrophes.
+    text = re.sub(r"['\u2019\u02bc`]", "", text)
     text = re.sub(r"[^\w\s%]", " ", text)
     words = [w for w in text.split() if w not in _FILLER]
     return " ".join(words)
@@ -90,12 +95,22 @@ class Pattern:
                 )
                 if not alternatives:
                     continue
-                if not separator_supplied:
-                    parts.append(r"\s+")
-                # Trailing \s* rather than \s+ so an optional word can end the
-                # sentence ("what is this") as well as precede another token.
-                parts.append(f"(?:(?:{alternatives})\\s*)?")
-                separator_supplied = True
+                # The separator lives inside the optional group, as a
+                # LEADING one, so the group can vanish without leaving a
+                # required space behind. Emitting it outside makes a trailing
+                # optional group unmatchable ("what is (this|playing)" could
+                # not match "what is"); emitting it as a trailing one inside
+                # breaks an absent middle group ("pause (the) music" could not
+                # match "pause music"). The following token still emits its
+                # own separator, which is what lets the group disappear.
+                if separator_supplied:
+                    # At the start, or straight after another optional group:
+                    # nothing precedes it, so it carries a trailing separator.
+                    parts.append(f"(?:(?:{alternatives})" + r"\s+)?")
+                    separator_supplied = True
+                else:
+                    parts.append(r"(?:\s+(?:" + alternatives + r"))?")
+                    separator_supplied = False
                 continue
 
             literal_words += 1

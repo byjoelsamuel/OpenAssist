@@ -15,9 +15,34 @@ from typing import Any
 
 import yaml
 
-__all__ = ["Config", "ConfigError", "load_config", "expand_env"]
+__all__ = ["Config", "ConfigError", "expand_env", "load_config", "load_dotenv"]
 
 _ENV_PATTERN = re.compile(r"\$\{ENV:([A-Za-z_][A-Za-z0-9_]*)\}")
+
+def load_dotenv(path: str | Path = ".env") -> dict[str, str]:
+    """Read a .env file into the environment, without overwriting what is set.
+
+    Implemented here rather than with python-dotenv so the core package keeps
+    a single dependency. Supports KEY=value, comments, blank lines and quoted
+    values, which is all the documented .env.example uses.
+    """
+    file = Path(path)
+    loaded: dict[str, str] = {}
+    if not file.is_file():
+        return loaded
+
+    for line in file.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, _, value = stripped.partition("=")
+        key = key.strip()
+        value = value.strip().strip("\"'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+            loaded[key] = value
+    return loaded
+
 
 DEFAULT_CONFIG_PATHS = (
     Path("config/config.yaml"),
@@ -125,6 +150,9 @@ def load_config(path: str | Path | None = None) -> Config:
     With no config file anywhere, defaults are returned. OpenAssist is usable
     out of the box in text mode with no configuration at all.
     """
+    # A .env beside the project is loaded first, so ${ENV:...} can see it.
+    load_dotenv()
+
     candidates = [Path(path)] if path else list(DEFAULT_CONFIG_PATHS)
     found = next((p for p in candidates if p.is_file()), None)
 

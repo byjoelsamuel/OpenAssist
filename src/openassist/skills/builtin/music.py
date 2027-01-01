@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from openassist.integrations.mpd import MpdClient, MpdError
@@ -18,10 +19,11 @@ class MusicSkill(BaseSkill):
         options = options or {}
         host = str(options.get("host", "127.0.0.1"))
         port = int(options.get("port", 6600))
+        password = str(options.get("password") or os.environ.get("OPENASSIST_MPD_PASSWORD", ""))
 
         self._client: MpdClient | None = None
         try:
-            self._client = MpdClient(host=host, port=port)
+            self._client = MpdClient(host=host, port=port, password=password)
         except MpdError as exc:
             self.available = False
             self.unavailable_reason = str(exc)

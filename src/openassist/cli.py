@@ -279,11 +279,19 @@ def _cmd_models(args: argparse.Namespace) -> int:
                 model_dir=config.stt.model_dir,
                 language=config.stt.language,
                 compute_type=config.stt.compute_type,
+                allow_download=True,
             )
             print(f"  speech to text: {config.stt.model} ready")
         except Exception as exc:  # noqa: BLE001 - report and continue
             print(f"  speech to text failed: {exc}")
             failures += 1
+
+    if args.engine == "vosk":
+        print(
+            "  vosk models are not downloaded by this command. Fetch one from\n"
+            "  https://alphacephei.com/vosk/models and unpack it into "
+            f"{config.stt.model_dir}/"
+        )
 
     try:
         import openwakeword.utils
