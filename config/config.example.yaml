@@ -16,7 +16,7 @@ audio:
 wake:
   enabled: true
   engine: openwakeword      # or 'none' for push-to-talk
-  phrase: hey assistant
+  phrase: hey jarvis
   threshold: 0.5            # Lower catches more, and misfires more
 
 stt:

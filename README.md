@@ -34,7 +34,7 @@ Voice needs model files, which are a few hundred megabytes and downloaded once:
 ```bash
 pip install -e ".[voice]"
 openassist models download     # wake word, speech-to-text, voice
-openassist listen              # say "hey assistant", then your request
+openassist listen              # say "hey jarvis", then your request
 ```
 
 After that download nothing reaches the internet again. Home Assistant and MPD are still contacted over your own network, which is how they work.
@@ -46,6 +46,8 @@ After that download nothing reaches the internet again. Home Assistant and MPD a
 | Text to speech | Piper | CPU, faster than real time |
 
 A Raspberry Pi 4 or better handles all three. On a `tiny.en` model it works on a Pi 3.
+
+openWakeWord ships models for `hey jarvis`, `hey mycroft`, `hey marvin` and `alexa`; `openassist models list` prints what your install has. A phrase outside that set needs a model trained for it, and OpenAssist refuses to start rather than quietly listening for words you did not choose.
 
 ## Configuration
 

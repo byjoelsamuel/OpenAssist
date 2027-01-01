@@ -21,7 +21,7 @@ microphone
     │
     ▼
 audio.capture ──► wake.detect ──► audio.vad ──► stt.transcribe
-                  ("hey assistant")  (endpoint)      │
+                  ("hey jarvis")     (endpoint)      │
                                                      ▼
                                               nlu.RuleMatcher
                                                      │  Intent(name, slots)
