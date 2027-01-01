@@ -6,11 +6,10 @@ the phone: no account, no server, and nothing recorded or uploaded.
 Hold the side button and a pastel orb appears over whatever you were doing.
 Speak, and it answers.
 
-> **v0.1.0 — early.** It tells the time, sets timers and answers a few
-> questions. Smart home and music are designed but not built; see
-> [Roadmap](#roadmap). Everything described below as working has been tested on
-> the JVM and compiles to an APK, but **nothing has yet run on a physical
-> phone** — see [What has and has not been tested](#what-has-and-has-not-been-tested).
+> **v0.1.0 — early.** Smart home and music are designed but not built; see
+> [Roadmap](#roadmap). It has been run on a phone: the orb appears over the
+> home screen when the side button is held. See
+> [What has and has not been tested](#what-has-and-has-not-been-tested).
 
 ## Why
 
@@ -49,8 +48,18 @@ version, and there is no offline recognition to build on without it.
 | "What day is it" | Tells the date |
 | "Set a timer for five minutes" | Starts a countdown |
 | "How long is left" | Reports the soonest timer |
-| "Cancel the timer" | Cancels it |
-| "What can you do" | Lists the above |
+| "Turn on the torch" | Torch on or off |
+| "Set the volume to 70 percent" | Sets media volume; also "louder", "quieter" |
+| "What's the battery" | Charge, and whether it is charging |
+| "Open WhatsApp" | Opens an app by name |
+| "Set an alarm for 7 30" | Hands it to your clock app |
+| "What's 15 percent of 80" | Arithmetic and percentages |
+| "Flip a coin" | Also rolls dice, picks a number in a range |
+| "How does this work" | Explains itself |
+| "What can you do" | Lists all of the above |
+
+The first time you open it, it introduces itself in one sentence and gets out
+of the way.
 
 Phrasings are patterns, not a fixed script: "set a timer for five minutes",
 "timer for 5 minutes" and "set a 5 minute timer" all work, and so do
@@ -148,12 +157,16 @@ Slot types: `number`, `duration`, `onoff`, `percent`, `text`.
 
 Being straight about this matters more than looking finished.
 
-**Verified:** 37 tests pass on the JVM, covering intent matching, slot
-parsing and every built-in skill. The app compiles to an installable APK, the
-assistant declaration is confirmed present in the built manifest, and the
-absence of the internet permission is checked by the build itself — `assemble`
-fails if anything adds it, and that check has been confirmed to fail when the
-permission is present rather than merely assumed to work.
+**Verified on a phone:** holding the side button opens OpenAssist, and the
+orb draws over the home screen. That was the one thing the platform
+documentation would not confirm, and it works.
+
+**Verified by tests:** 63 tests pass on the JVM, covering intent matching, slot
+parsing and every skill. The app compiles to an installable APK, the assistant
+declaration is confirmed present in the built manifest, and the absence of the
+internet permission is checked by the build itself — `assemble` fails if
+anything adds it, and that check has been confirmed to fail when the permission
+is present rather than merely assumed to work.
 
 **Rendered in CI, not here:** five tests draw the real orb through Robolectric
 and check its pixels. They need a ~100 MB Android runtime jar that the build
@@ -170,16 +183,23 @@ configuration, so one command would configure the orb task before the runtime
 was staged. CI runs both and uploads the images, which is where to look at the
 orb without a phone.
 
-**Not verified:** nobody has held a side button yet. The build machine has no
-phone, no microphone and no KVM for an emulator, so the path from a real
-button-hold through the system's recogniser to a spoken reply has not run end to
-end. The pieces are each tested; the seam between them and the actual platform
-is not. In particular, whether the session window appears above a full-screen
-app on every manufacturer's build of Android is not something a unit test can
-answer.
+**Not verified:** no recognised speech has yet produced a spoken reply on a
+real phone. The first build on hardware opened and showed the orb but never
+started listening, because listening was gated on the show source being a
+physical button — which is how some phones report it and not others. That is
+fixed, and a watchdog now reports when the recogniser says nothing at all,
+rather than leaving the orb claiming to listen. Whether recognition and the
+spoken reply work on a given phone is still open.
 
-If you run it on a phone, what happens is genuinely useful information — please
-open an issue either way.
+Known limits worth naming:
+
+- App matching does not expand abbreviations, so "youtube music" will not find
+  "YT Music". It refuses rather than opening something else.
+- Timers do not survive the session.
+- A phone with no on-device language pack cannot use the app at all.
+
+If you run it, what happens is genuinely useful information — please open an
+issue either way.
 
 ## Roadmap
 

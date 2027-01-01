@@ -1,6 +1,42 @@
 # Changelog
 
-## 0.1.0 — unreleased
+## 0.1.1 — unreleased
+
+### Fixed
+
+- **The assistant opened but never listened.** Listening was gated on the show
+  source being `SHOW_SOURCE_PUSH_TO_TALK`, which is how some phones report a
+  side-button hold and not others. A Galaxy passes a different source and
+  non-null arguments, so the gate never opened while the UI had already said
+  "Listening". It sat silent, which is the worst failure available to something
+  with no other way to report itself. A shown session now always listens.
+- A watchdog reports when the recogniser produces nothing at all, instead of
+  leaving the orb claiming to listen indefinitely.
+- A missing microphone permission is now stated out loud. A session cannot
+  request permissions itself, so it says to open the app.
+
+### Added
+
+- An introduction on first run, one sentence, once.
+- "How does this work" explains the app at any time.
+- Torch, media volume, and battery level.
+- Opening apps by name, with fuzzy matching for what recognisers actually
+  return. Abbreviations are not expanded: "youtube music" will not find "YT
+  Music", and it refuses rather than opening something else.
+- Alarms, handed to the phone's own clock app so they survive the assistant.
+- Arithmetic and percentages.
+- Coin flips, dice, and a number in a range.
+- A "Try saying" section and how-to on the setup screen.
+
+Skills that need the phone take a `DeviceActions` interface rather than calling
+Android directly, so all of the above is tested on the JVM with a fake phone.
+
+### Verified on hardware
+
+Holding the side button opens OpenAssist and the orb draws over the home
+screen. That was the one thing the platform reference would not confirm.
+
+## 0.1.0 — superseded
 
 First Android version. Replaces the Python command-line assistant entirely; that
 code ran on a desktop and could never answer a phone's side button, which was the
