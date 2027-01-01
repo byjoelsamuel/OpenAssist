@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local runtime state — stays on device, never committed.
+config/config.yaml
+models/
+data/
+*.db
+*.sqlite3
+*.onnx
+*.bin
+.env
